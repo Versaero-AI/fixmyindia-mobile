@@ -1,0 +1,164 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+
+class ApiException implements Exception {
+  const ApiException(this.message, {this.statusCode});
+  final String message;
+  final int? statusCode;
+  @override
+  String toString() => message;
+}
+
+class ApiService {
+  ApiService({http.Client? client}) : _client = client ?? http.Client();
+  static const String baseUrl = String.fromEnvironment('API_BASE_URL');
+  static const String _tokenKey = 'fixmyindia_access_token';
+  final http.Client _client;
+  static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
+
+  bool get isConfigured => baseUrl.trim().isNotEmpty;
+  Future<String?> readToken() => _secureStorage.read(key: _tokenKey);
+  Future<void> saveToken(String token) =>
+      _secureStorage.write(key: _tokenKey, value: token);
+  Future<void> logout() => _secureStorage.delete(key: _tokenKey);
+
+  Uri _uri(String path) {
+    if (!isConfigured) {
+      throw const ApiException(
+        'The API address has not been configured for this build.',
+      );
+    }
+    final normalizedBase = baseUrl.endsWith('/')
+        ? baseUrl.substring(0, baseUrl.length - 1)
+        : baseUrl;
+    return Uri.parse('$normalizedBase$path');
+  }
+
+  Future<Map<String, String>> _headers({bool json = true}) async {
+    final headers = <String, String>{};
+    if (json) headers['Content-Type'] = 'application/json';
+    final token = await readToken();
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    }
+    return headers;
+  }
+
+  dynamic _decode(http.Response response) {
+    dynamic body;
+    try {
+      body = response.body.isEmpty ? null : jsonDecode(response.body);
+    } on FormatException {
+      body = null;
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = body is Map && body['error'] is String
+          ? body['error'] as String
+          : 'Request failed (\${response.statusCode}). Please try again.';
+      throw ApiException(message, statusCode: response.statusCode);
+    }
+    return body;
+  }
+
+  Future<dynamic> get(String path) async {
+    try {
+      final response = await _client.get(_uri(path), headers: await _headers());
+      return _decode(response);
+    } on SocketException {
+      throw const ApiException(
+        'Could not reach FixMyIndia. Check your connection.',
+      );
+    } on http.ClientException {
+      throw const ApiException('Network request failed. Please try again.');
+    }
+  }
+
+  Future<dynamic> post(String path, Map<String, dynamic> payload) async {
+    try {
+      final response = await _client.post(
+        _uri(path),
+        headers: await _headers(),
+        body: jsonEncode(payload),
+      );
+      return _decode(response);
+    } on SocketException {
+      throw const ApiException(
+        'Could not reach FixMyIndia. Check your connection.',
+      );
+    } on http.ClientException {
+      throw const ApiException('Network request failed. Please try again.');
+    }
+  }
+
+  Future<void> requestOtp(String phone) async {
+    await post('/auth/request-otp', {'phone': phone});
+  }
+
+  Future<Map<String, dynamic>> verifyOtp(String phone, String otp) async {
+    final result = await post('/auth/verify-otp', {'phone': phone, 'otp': otp});
+    if (result is! Map<String, dynamic> || result['token'] is! String) {
+      throw const ApiException(
+        'The server returned an invalid login response.',
+      );
+    }
+    await saveToken(result['token'] as String);
+    return result;
+  }
+
+  Future<List<dynamic>> fetchPosts() async {
+    final result = await get('/posts?sort=recent&limit=20&offset=0');
+    if (result is List) return result;
+    throw const ApiException('The issue feed returned an unexpected response.');
+  }
+
+  Future<String> uploadPublicImage(File image) async {
+    final request = http.MultipartRequest(
+      'POST',
+      _uri('/storage/upload?visibility=public'),
+    );
+    request.headers.addAll(await _headers(json: false));
+    request.files.add(await http.MultipartFile.fromPath('file', image.path));
+    try {
+      final streamed = await request.send();
+      final response = await http.Response.fromStream(streamed);
+      final body = _decode(response);
+      if (body is! Map || body['path'] is! String) {
+        throw const ApiException('The image upload response was incomplete.');
+      }
+      return body['path'] as String;
+    } on SocketException {
+      throw const ApiException(
+        'Could not upload the image. Check your connection.',
+      );
+    } on http.ClientException {
+      throw const ApiException('Image upload failed. Please try again.');
+    }
+  }
+
+  Future<dynamic> createIssue({
+    required String imageUrl,
+    required String description,
+    required String category,
+    required double latitude,
+    required double longitude,
+    required String state,
+    required String district,
+    required bool anonymous,
+  }) {
+    return post('/posts', {
+      'imageUrl': imageUrl,
+      'description': description,
+      'category': category,
+      'lat': latitude,
+      'lng': longitude,
+      'state': state,
+      'district': district,
+      'isAnonymous': anonymous,
+    });
+  }
+}
+
+final api = ApiService();
