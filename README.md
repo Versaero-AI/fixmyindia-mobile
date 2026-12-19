@@ -20,14 +20,14 @@ contains its public IP address.
 Build/run with the exact IP covered by the certificate:
 
 ```bash
-flutter run --dart-define=API_BASE_URL=https://YOUR_PUBLIC_IP
+flutter run --dart-define=API_BASE_URL=https://160.250.205.83
 ```
 
 For a release APK:
 
 ```bash
 flutter build apk --release \
-  --dart-define=API_BASE_URL=https://YOUR_PUBLIC_IP
+  --dart-define=API_BASE_URL=https://160.250.205.83
 ```
 
 The app validates the API URL before making requests. It rejects HTTP,
@@ -65,7 +65,7 @@ flutter pub get
 flutter analyze
 flutter test
 flutter build apk --release \
-  --dart-define=API_BASE_URL=https://YOUR_PUBLIC_IP
+  --dart-define=API_BASE_URL=https://160.250.205.83
 ```
 
 The APK is written to `build/app/outputs/flutter-apk/app-release.apk`.

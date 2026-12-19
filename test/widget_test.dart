@@ -16,9 +16,9 @@ void main() {
 
   group('ApiService.isSecureApiBaseUrl', () {
     test('accepts HTTPS endpoints using a public IP address', () {
-      expect(ApiService.isSecureApiBaseUrl('https://203.0.113.10'), isTrue);
+      expect(ApiService.isSecureApiBaseUrl('https://160.250.205.83'), isTrue);
       expect(
-        ApiService.isSecureApiBaseUrl('https://203.0.113.10:8443'),
+        ApiService.isSecureApiBaseUrl('https://160.250.205.83:8443'),
         isTrue,
       );
     });
