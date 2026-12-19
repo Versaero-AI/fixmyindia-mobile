@@ -47,7 +47,9 @@ class ApiService {
     return headers;
   }
 
-  dynamic _decode(http.Response response) {
+  dynamic _decode(http.Response response) => decodeResponse(response);
+
+  static dynamic decodeResponse(http.Response response) {
     dynamic body;
     try {
       body = response.body.isEmpty ? null : jsonDecode(response.body);
@@ -57,7 +59,7 @@ class ApiService {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final message = body is Map && body['error'] is String
           ? body['error'] as String
-          : 'Request failed (\${response.statusCode}). Please try again.';
+          : 'Request failed (${response.statusCode}). Please try again.';
       throw ApiException(message, statusCode: response.statusCode);
     }
     return body;
