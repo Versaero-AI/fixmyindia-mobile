@@ -14,6 +14,39 @@ void main() {
     },
   );
 
+  group('ApiService.isSecureApiBaseUrl', () {
+    test('accepts HTTPS endpoints using a public IP address', () {
+      expect(ApiService.isSecureApiBaseUrl('https://203.0.113.10'), isTrue);
+      expect(
+        ApiService.isSecureApiBaseUrl('https://203.0.113.10:8443'),
+        isTrue,
+      );
+    });
+
+    test('rejects cleartext HTTP and non-HTTPS schemes', () {
+      expect(ApiService.isSecureApiBaseUrl('http://203.0.113.10'), isFalse);
+      expect(ApiService.isSecureApiBaseUrl('ws://203.0.113.10'), isFalse);
+      expect(ApiService.isSecureApiBaseUrl('ftp://example.com'), isFalse);
+    });
+
+    test('rejects malformed or credential-bearing API URLs', () {
+      expect(ApiService.isSecureApiBaseUrl(''), isFalse);
+      expect(ApiService.isSecureApiBaseUrl('not a URL'), isFalse);
+      expect(
+        ApiService.isSecureApiBaseUrl('https://user:pass@example.com'),
+        isFalse,
+      );
+      expect(
+        ApiService.isSecureApiBaseUrl('https://example.com?token=secret'),
+        isFalse,
+      );
+      expect(
+        ApiService.isSecureApiBaseUrl('https://example.com/#fragment'),
+        isFalse,
+      );
+    });
+  });
+
   group('ApiService.decodeResponse', () {
     test('includes the HTTP status when an error body is not JSON', () {
       final response = http.Response('upstream unavailable', 502);

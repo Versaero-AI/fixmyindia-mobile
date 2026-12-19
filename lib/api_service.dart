@@ -19,7 +19,18 @@ class ApiService {
   final http.Client _client;
   static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
 
-  bool get isConfigured => baseUrl.trim().isNotEmpty;
+  static bool isSecureApiBaseUrl(String value) {
+    final uri = Uri.tryParse(value.trim());
+    return uri != null &&
+        uri.hasAuthority &&
+        uri.scheme.toLowerCase() == 'https' &&
+        uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty &&
+        !uri.hasQuery &&
+        !uri.hasFragment;
+  }
+
+  bool get isConfigured => isSecureApiBaseUrl(baseUrl);
   Future<String?> readToken() => _secureStorage.read(key: _tokenKey);
   Future<void> saveToken(String token) =>
       _secureStorage.write(key: _tokenKey, value: token);

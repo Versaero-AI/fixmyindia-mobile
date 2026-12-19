@@ -151,7 +151,7 @@ class ApiSetupNotice extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               const Text(
-                'This build needs the secure FixMyIndia API address before sign-in and reports can work.',
+                'FixMyIndia only connects to a valid HTTPS API address. A domain is optional: a publicly trusted certificate can secure the server IP directly.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Color(0xFF667085), height: 1.5),
               ),
@@ -163,7 +163,7 @@ class ApiSetupNotice extends StatelessWidget {
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: const SelectableText(
-                  'flutter run --dart-define=API_BASE_URL=https://your-api-domain',
+                  'flutter run --dart-define=API_BASE_URL=https://YOUR_PUBLIC_IP',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12, color: ink),
                 ),
