@@ -29,6 +29,7 @@ class ApiService {
   static const String baseUrl = String.fromEnvironment('API_BASE_URL');
   static const String _tokenKey = 'fixmyindia_access_token';
   static const String _realtimeCursorKey = 'fixmyindia_realtime_cursor';
+  static const String _deltaSyncCursorKey = 'fixmyindia_delta_sync_cursor';
   final http.Client _client;
   final Future<String?> Function() _tokenReader;
   final String _baseUrl;
@@ -36,6 +37,7 @@ class ApiService {
   static Future<void> _clearStoredSession() async {
     await _secureStorage.delete(key: _tokenKey);
     await _secureStorage.delete(key: _realtimeCursorKey);
+    await _secureStorage.delete(key: _deltaSyncCursorKey);
   }
 
   final Future<void> Function() _tokenClearer;
@@ -61,6 +63,7 @@ class ApiService {
     // A newly authenticated account must never inherit another account's
     // replay position.
     await _secureStorage.delete(key: _realtimeCursorKey);
+    await _secureStorage.delete(key: _deltaSyncCursorKey);
     await _secureStorage.write(key: _tokenKey, value: token);
     _expiryEmitted = false;
   }
@@ -71,6 +74,14 @@ class ApiService {
   Future<void> saveRealtimeCursor(String eventId) async {
     if (eventId.isEmpty) return;
     await _secureStorage.write(key: _realtimeCursorKey, value: eventId);
+  }
+
+  Future<String?> readDeltaSyncCursor() =>
+      _secureStorage.read(key: _deltaSyncCursorKey);
+
+  Future<void> saveDeltaSyncCursor(String cursor) async {
+    if (cursor.isEmpty) return;
+    await _secureStorage.write(key: _deltaSyncCursorKey, value: cursor);
   }
 
   Future<void> logout() async {
