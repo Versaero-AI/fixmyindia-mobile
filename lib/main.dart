@@ -18,6 +18,7 @@ import 'api_service.dart';
 import 'feed_cache.dart';
 import 'report_draft_store.dart';
 import 'durable_action_queue.dart';
+import 'pending_action_reconciler.dart';
 import 'delta_sync_service.dart';
 import 'delta_sync_store.dart';
 import 'chat_crypto.dart';
@@ -2097,8 +2098,23 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
   Future<void> _restorePendingMessage() async {
     await setup;
     if (myId == null || peerKey == null) return;
+    final scope = 'chat:$myId:${widget.conversationId}';
+    final reconciled = await PendingActionReconciler(_actionQueue).reconcile(
+      scope: scope,
+      kind: 'text-message',
+      isCommitted: (requestId) async {
+        final result = await api.get(
+          '/chat/conversations/${widget.conversationId}/messages/submissions/${Uri.encodeComponent(requestId)}',
+        );
+        return result is Map && result['committed'] == true;
+      },
+    );
+    if (reconciled) {
+      await _refreshLatestMessages();
+      return;
+    }
     final action = await _actionQueue.find(
-      scope: 'chat:$myId:${widget.conversationId}',
+      scope: scope,
       kind: 'text-message',
     );
     if (!mounted || action == null || action['payload'] is! Map) return;
@@ -3009,8 +3025,23 @@ class _CommentsSheetState extends State<CommentsSheet> {
     final profile = await api.get('/users/me');
     if (profile is! Map || profile['id'] == null) return;
     _commentOwnerId = profile['id'].toString();
+    final scope = 'comment:$_commentOwnerId:${widget.postId}';
+    final reconciled = await PendingActionReconciler(_actionQueue).reconcile(
+      scope: scope,
+      kind: 'comment',
+      isCommitted: (requestId) async {
+        final result = await api.get(
+          '/comments/submissions/${Uri.encodeComponent(requestId)}',
+        );
+        return result is Map && result['committed'] == true;
+      },
+    );
+    if (reconciled) {
+      if (mounted) setState(() => comments = _loadComments());
+      return;
+    }
     final action = await _actionQueue.find(
-      scope: 'comment:$_commentOwnerId:${widget.postId}',
+      scope: scope,
       kind: 'comment',
     );
     if (!mounted || action == null || action['payload'] is! Map) return;
