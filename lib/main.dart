@@ -14,6 +14,7 @@ import 'package:intl/intl.dart';
 
 import 'api_service.dart';
 import 'chat_crypto.dart';
+import 'realtime_service.dart';
 
 const ink = Color(0xFF172B4D);
 const green = Color(0xFF16845B);
@@ -372,7 +373,7 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int tab = 0;
   String? browseState;
   String? browseDistrict;
@@ -381,7 +382,31 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    realtime.connect();
     _detectLocation();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      realtime.connect();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      unawaited(realtime.disconnect());
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(realtime.disconnect());
+    super.dispose();
+  }
+
+  Future<void> _signOut() async {
+    await realtime.disconnect();
+    await widget.onSignOut();
   }
 
   Future<void> _detectLocation() async {
@@ -485,7 +510,7 @@ class _HomeShellState extends State<HomeShell> {
         MapExplorerScreen(stateName: browseState, districtName: browseDistrict),
         ReportScreen(onSubmitted: () => setState(() => tab = 0)),
         InboxScreen(),
-        ProfileScreen(onSignOut: widget.onSignOut),
+        ProfileScreen(onSignOut: _signOut),
       ],
     ),
     bottomNavigationBar: NavigationBar(
@@ -1036,11 +1061,26 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
   late Future<List<dynamic>> messages;
   String? peerKey, myId, error;
   bool sending = false;
+  StreamSubscription<Map<String, dynamic>>? _realtimeSub;
   @override
   void initState() {
     super.initState();
     setup = _setup();
     messages = Future.value([]);
+    _realtimeSub = realtime.events.listen((event) {
+      final conversationId = event['conversationId']?.toString();
+      final messageId = event['messageId']?.toString();
+      if (conversationId == widget.conversationId && mounted) {
+        if (messageId != null && messageId.isNotEmpty) {
+          realtime.acknowledge(messageId, read: true);
+        }
+        unawaited(
+          _load().then((_) {
+            if (mounted) setState(() {});
+          }),
+        );
+      }
+    });
   }
 
   Future<void> _setup() async {
@@ -1121,6 +1161,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
 
   @override
   void dispose() {
+    _realtimeSub?.cancel();
     controller.dispose();
     super.dispose();
   }
@@ -1264,12 +1305,16 @@ class _InboxScreenState extends State<InboxScreen>
   late final TabController tabs = TabController(length: 2, vsync: this);
   late Future<dynamic> conversations;
   late Future<dynamic> notifications;
-  Timer? _poller;
+  StreamSubscription<Map<String, dynamic>>? _realtimeSub;
   @override
   void initState() {
     super.initState();
     refresh();
-    _poller = Timer.periodic(const Duration(seconds: 20), (_) {
+    _realtimeSub = realtime.events.listen((event) {
+      final messageId = event['messageId']?.toString();
+      if (messageId != null && messageId.isNotEmpty) {
+        realtime.acknowledge(messageId);
+      }
       if (mounted) setState(refresh);
     });
   }
@@ -1281,7 +1326,7 @@ class _InboxScreenState extends State<InboxScreen>
 
   @override
   void dispose() {
-    _poller?.cancel();
+    _realtimeSub?.cancel();
     tabs.dispose();
     super.dispose();
   }

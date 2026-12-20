@@ -107,6 +107,16 @@ class ApiService {
     }
   }
 
+  Future<String> requestWebSocketTicket() async {
+    final result = await post('/users/ws-ticket', const {});
+    if (result is! Map || result['ticket'] is! String) {
+      throw const ApiException(
+        'The realtime service returned an invalid ticket.',
+      );
+    }
+    return result['ticket'] as String;
+  }
+
   Future<void> requestOtp(String phone) async {
     await post('/auth/request-otp', {'phone': phone});
   }

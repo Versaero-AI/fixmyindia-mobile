@@ -1,0 +1,161 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:web_socket_channel/web_socket_channel.dart';
+
+import 'api_service.dart';
+
+/// Authenticated, resumable realtime connection for the signed-in user.
+/// JWTs are never placed in the WebSocket URL. A short-lived, single-use
+/// ticket is obtained over HTTPS for every connection attempt.
+class RealtimeService {
+  RealtimeService(this._api);
+
+  final ApiService _api;
+  final _events = StreamController<Map<String, dynamic>>.broadcast();
+  WebSocketChannel? _channel;
+  StreamSubscription<dynamic>? _subscription;
+  Timer? _retryTimer;
+  Timer? _heartbeat;
+  bool _wanted = false;
+  bool _connecting = false;
+  bool _disposed = false;
+  int _retryAttempt = 0;
+  String? _lastEventId;
+
+  Stream<Map<String, dynamic>> get events => _events.stream;
+  bool get isConnected => _channel != null;
+
+  void acknowledge(String messageId, {bool read = false}) {
+    final channel = _channel;
+    if (channel == null || messageId.isEmpty) return;
+    try {
+      channel.sink.add(
+        jsonEncode({
+          'type': 'ack',
+          'messageId': messageId,
+          'event': read ? 'read' : 'delivered',
+        }),
+      );
+    } catch (_) {}
+  }
+
+  void connect() {
+    if (_disposed) return;
+    _wanted = true;
+    _retryTimer?.cancel();
+    unawaited(_open());
+  }
+
+  Future<void> _open() async {
+    if (!_wanted || _disposed || _connecting || _channel != null) return;
+    _connecting = true;
+    try {
+      final ticket = await _api.requestWebSocketTicket();
+      final base = Uri.parse(ApiService.baseUrl);
+      final uri = base.replace(
+        scheme: 'wss',
+        path: '/ws/',
+        queryParameters: {'ticket': ticket},
+        fragment: '',
+      );
+      final channel = WebSocketChannel.connect(uri);
+      _channel = channel;
+      await channel.ready.timeout(const Duration(seconds: 10));
+      if (!_wanted || _disposed) {
+        await channel.sink.close();
+        return;
+      }
+      _retryAttempt = 0;
+      _subscription = channel.stream.listen(
+        _onFrame,
+        onError: (Object error, StackTrace stack) => _lost(channel),
+        onDone: () => _lost(channel),
+        cancelOnError: true,
+      );
+      _heartbeat?.cancel();
+      _heartbeat = Timer.periodic(const Duration(seconds: 25), (_) {
+        if (identical(_channel, channel)) {
+          try {
+            channel.sink.add(jsonEncode({'type': 'ping'}));
+          } catch (_) {}
+        }
+      });
+    } catch (_) {
+      final failed = _channel;
+      _channel = null;
+      _heartbeat?.cancel();
+      _heartbeat = null;
+      if (failed != null) {
+        try {
+          await failed.sink.close();
+        } catch (_) {}
+      }
+      _scheduleRetry();
+    } finally {
+      _connecting = false;
+    }
+  }
+
+  void _onFrame(dynamic frame) {
+    if (frame is! String) return;
+    try {
+      final decoded = jsonDecode(frame);
+      if (decoded is! Map) return;
+      final event = Map<String, dynamic>.from(decoded);
+      if (event['type'] == 'connected') {
+        _retryAttempt = 0;
+        _channel?.sink.add(
+          jsonEncode({'type': 'resume', 'lastEventId': _lastEventId}),
+        );
+        return;
+      }
+      if (event['type'] == 'pong' ||
+          event['type'] == 'replayed' ||
+          event['type'] == 'ack:ok')
+        return;
+      final id = event['eventId'];
+      if (id is String && id.isNotEmpty) _lastEventId = id;
+      _events.add(event);
+    } catch (_) {
+      // Ignore malformed frames without taking down the authenticated socket.
+    }
+  }
+
+  void _lost(WebSocketChannel channel) {
+    if (!identical(_channel, channel)) return;
+    _channel = null;
+    _heartbeat?.cancel();
+    _heartbeat = null;
+    _subscription = null;
+    if (_wanted && !_disposed) _scheduleRetry();
+  }
+
+  void _scheduleRetry() {
+    if (!_wanted || _disposed) return;
+    _retryTimer?.cancel();
+    final seconds = (1 << _retryAttempt.clamp(0, 5)).clamp(1, 30).toInt();
+    _retryAttempt++;
+    _retryTimer = Timer(Duration(seconds: seconds), () => unawaited(_open()));
+  }
+
+  Future<void> disconnect() async {
+    _wanted = false;
+    _retryTimer?.cancel();
+    _heartbeat?.cancel();
+    final sub = _subscription;
+    _subscription = null;
+    if (sub != null) await sub.cancel();
+    final channel = _channel;
+    _channel = null;
+    if (channel != null) await channel.sink.close();
+  }
+
+  Future<void> dispose() async {
+    _disposed = true;
+    await disconnect();
+    await _events.close();
+  }
+}
+
+final realtime = RealtimeService(api);
