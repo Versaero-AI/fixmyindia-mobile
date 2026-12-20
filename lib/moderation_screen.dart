@@ -212,6 +212,15 @@ class _ModerationScreenState extends State<ModerationScreen> {
               final reporter = report['reporter'] is Map
                   ? Map<String, dynamic>.from(report['reporter'] as Map)
                   : <String, dynamic>{};
+              final target = report['targetContext'] is Map
+                  ? Map<String, dynamic>.from(report['targetContext'] as Map)
+                  : <String, dynamic>{};
+              final targetUser = target['user'] is Map
+                  ? Map<String, dynamic>.from(target['user'] as Map)
+                  : <String, dynamic>{};
+              final parentPost = target['post'] is Map
+                  ? Map<String, dynamic>.from(target['post'] as Map)
+                  : <String, dynamic>{};
               return Card(
                 color: Colors.white,
                 child: Padding(
@@ -243,6 +252,57 @@ class _ModerationScreenState extends State<ModerationScreen> {
                           .trim()
                           .isNotEmpty)
                         Text(report['reasonText'].toString()),
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF4F7F5),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'REPORTED CONTENT',
+                              style: TextStyle(
+                                fontSize: 10,
+                                letterSpacing: .8,
+                                fontWeight: FontWeight.w900,
+                                color: _moderationGreen,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              _label(
+                                target['description'] ??
+                                    target['text'] ??
+                                    target['displayName'],
+                              ),
+                              style: const TextStyle(
+                                color: _moderationInk,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            if (target['category'] != null)
+                              Text('Category: ${target['category']}'),
+                            if (parentPost.isNotEmpty)
+                              Text(
+                                'On post: ${_label(parentPost['description'])}',
+                              ),
+                            if (target['status'] != null)
+                              Text('Current status: ${target['status']}'),
+                            if (targetUser.isNotEmpty)
+                              Text(
+                                'Author: ${_label(targetUser['displayName'])}',
+                              ),
+                            if (target.isEmpty)
+                              const Text(
+                                'Target content is no longer available.',
+                              ),
+                          ],
+                        ),
+                      ),
                       const SizedBox(height: 8),
                       SelectableText(
                         'Target ID: ${_label(report['targetId'])}',
