@@ -18,6 +18,7 @@ import 'chat_crypto.dart';
 import 'realtime_service.dart';
 import 'push_service.dart';
 import 'input_validation.dart';
+import 'initiatives_screen.dart';
 
 const ink = Color(0xFF172B4D);
 const green = Color(0xFF16845B);
@@ -3723,6 +3724,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
       child: ListView(
         padding: const EdgeInsets.all(22),
         children: [
+          Card(
+            color: const Color(0xFFE5F3EB),
+            child: ListTile(
+              leading: const Icon(Icons.volunteer_activism, color: green),
+              title: const Text(
+                'Community initiatives',
+                style: TextStyle(color: ink, fontWeight: FontWeight.w800),
+              ),
+              subtitle: const Text(
+                'Discover projects and volunteer in your area',
+              ),
+              trailing: const Icon(Icons.chevron_right, color: green),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const InitiativesScreen()),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
           const Text(
             'Your profile',
             style: TextStyle(
