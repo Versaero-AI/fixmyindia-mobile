@@ -17,6 +17,7 @@ import 'package:uuid/uuid.dart';
 import 'api_service.dart';
 import 'feed_cache.dart';
 import 'report_draft_store.dart';
+import 'durable_action_queue.dart';
 import 'chat_crypto.dart';
 import 'realtime_service.dart';
 import 'push_service.dart';
@@ -1841,6 +1842,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
   String? _pendingMessageText;
   String? _pendingEncryptedMessage;
   static const Uuid _messageUuid = Uuid();
+  final DurableActionQueue _actionQueue = DurableActionQueue();
   bool muted = false;
   bool changingMute = false;
   bool loadingOlder = false;
@@ -1853,6 +1855,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
     super.initState();
     setup = _setup();
     messages = Future.value([]);
+    unawaited(_restorePendingMessage());
     _messageScroll.addListener(_onMessageScroll);
     _realtimeSub = realtime.events.listen((event) {
       final conversationId = event['conversationId']?.toString();
@@ -2066,26 +2069,68 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
     }
   }
 
+  Future<void> _restorePendingMessage() async {
+    await setup;
+    if (myId == null || peerKey == null) return;
+    final action = await _actionQueue.find(
+      scope: 'chat:$myId:${widget.conversationId}',
+      kind: 'text-message',
+    );
+    if (!mounted || action == null || action['payload'] is! Map) return;
+    final payload = Map<String, dynamic>.from(action['payload'] as Map);
+    final requestId = action['requestId']?.toString();
+    final ciphertext = payload['ciphertext']?.toString();
+    if (requestId == null || ciphertext == null) return;
+    final draftText = await crypto.decrypt(
+      widget.conversationId,
+      peerKey!,
+      ciphertext,
+    );
+    if (!mounted) return;
+    setState(() {
+      _pendingMessageRequestId = requestId;
+      _pendingMessageText = draftText;
+      _pendingEncryptedMessage = ciphertext;
+      controller.text = draftText;
+    });
+  }
+
   Future<void> _send() async {
     final text = controller.text.trim();
     if (text.isEmpty || sending || peerKey == null) return;
-    if (_pendingMessageRequestId == null || _pendingMessageText != text) {
+    if (_pendingMessageRequestId != null && _pendingMessageText != text) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Retry or clear the pending message before composing another.',
+          ),
+        ),
+      );
+      return;
+    }
+    if (_pendingMessageRequestId == null) {
       _pendingMessageRequestId = _messageUuid.v4();
       _pendingMessageText = text;
-      _pendingEncryptedMessage = null;
-    }
-    setState(() => sending = true);
-    try {
-      _pendingEncryptedMessage ??= await crypto.encrypt(
+      _pendingEncryptedMessage = await crypto.encrypt(
         widget.conversationId,
         peerKey!,
         text,
       );
+      await _actionQueue.put(
+        requestId: _pendingMessageRequestId!,
+        scope: 'chat:$myId:${widget.conversationId}',
+        kind: 'text-message',
+        payload: {'ciphertext': _pendingEncryptedMessage},
+      );
+    }
+    setState(() => sending = true);
+    try {
       await api.post('/chat/conversations/${widget.conversationId}/messages', {
         'type': 'text',
         'ciphertext': _pendingEncryptedMessage,
         'clientRequestId': _pendingMessageRequestId,
       });
+      await _actionQueue.remove(_pendingMessageRequestId!);
       _pendingMessageRequestId = null;
       _pendingMessageText = null;
       _pendingEncryptedMessage = null;
@@ -2894,11 +2939,15 @@ class _CommentsSheetState extends State<CommentsSheet> {
   String? _pendingRequestId;
   String? _pendingRequestText;
   static const Uuid _commentUuid = Uuid();
+  final DurableActionQueue _actionQueue = DurableActionQueue();
+  String? _commentOwnerId;
+  late Future<void> _identityReady;
 
   @override
   void initState() {
     super.initState();
     comments = api.get('/comments/post/${widget.postId}?limit=100&offset=0');
+    _identityReady = _restorePendingComment();
   }
 
   @override
@@ -2907,12 +2956,49 @@ class _CommentsSheetState extends State<CommentsSheet> {
     super.dispose();
   }
 
+  Future<void> _restorePendingComment() async {
+    final profile = await api.get('/users/me');
+    if (profile is! Map || profile['id'] == null) return;
+    _commentOwnerId = profile['id'].toString();
+    final action = await _actionQueue.find(
+      scope: 'comment:$_commentOwnerId:${widget.postId}',
+      kind: 'comment',
+    );
+    if (!mounted || action == null || action['payload'] is! Map) return;
+    final payload = Map<String, dynamic>.from(action['payload'] as Map);
+    final requestId = action['requestId']?.toString();
+    final draftText = payload['text']?.toString();
+    if (requestId == null || draftText == null) return;
+    setState(() {
+      _pendingRequestId = requestId;
+      _pendingRequestText = draftText;
+      text.text = draftText;
+    });
+  }
+
   Future<void> send() async {
+    await _identityReady;
     final value = text.text.trim();
-    if (value.length < 2 || sending) return;
-    if (_pendingRequestId == null || _pendingRequestText != value) {
+    if (value.length < 2 || sending || _commentOwnerId == null) return;
+    if (_pendingRequestId != null && _pendingRequestText != value) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Retry or clear the pending comment before composing another.',
+          ),
+        ),
+      );
+      return;
+    }
+    if (_pendingRequestId == null) {
       _pendingRequestId = _commentUuid.v4();
       _pendingRequestText = value;
+      await _actionQueue.put(
+        requestId: _pendingRequestId!,
+        scope: 'comment:$_commentOwnerId:${widget.postId}',
+        kind: 'comment',
+        payload: {'text': value},
+      );
     }
     setState(() => sending = true);
     try {
@@ -2920,6 +3006,7 @@ class _CommentsSheetState extends State<CommentsSheet> {
         'text': value,
         'clientRequestId': _pendingRequestId,
       });
+      await _actionQueue.remove(_pendingRequestId!);
       _pendingRequestId = null;
       _pendingRequestText = null;
       text.clear();
