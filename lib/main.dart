@@ -2508,6 +2508,7 @@ class PublicProfileScreen extends StatefulWidget {
 class _PublicProfileScreenState extends State<PublicProfileScreen> {
   late Future<dynamic> profile;
   late Future<List<dynamic>> following;
+  late Future<List<dynamic>> posts;
   bool busy = false;
   @override
   void initState() {
@@ -2699,6 +2700,50 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
               ),
             ),
             const SizedBox(height: 14),
+            const SizedBox(height: 22),
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Community reports',
+                style: TextStyle(
+                  color: ink,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            FutureBuilder<List<dynamic>>(
+              future: posts,
+              builder: (context, reportSnapshot) {
+                if (reportSnapshot.connectionState == ConnectionState.waiting)
+                  return const Padding(
+                    padding: EdgeInsets.all(20),
+                    child: Center(
+                      child: CircularProgressIndicator(color: green),
+                    ),
+                  );
+                if (reportSnapshot.hasError)
+                  return Text(
+                    'Could not load reports: ${reportSnapshot.error}',
+                  );
+                final rows = reportSnapshot.data ?? [];
+                if (rows.isEmpty)
+                  return const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 18),
+                    child: Text('No public reports yet.'),
+                  );
+                return Column(
+                  children: rows
+                      .whereType<Map>()
+                      .map(
+                        (row) =>
+                            IssueCard(post: Map<String, dynamic>.from(row)),
+                      )
+                      .toList(),
+                );
+              },
+            ),
             FutureBuilder<List<dynamic>>(
               future: following,
               builder: (context, f) {

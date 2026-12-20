@@ -10,7 +10,7 @@ Flutter client for the FixMyIndia civic reporting platform.
 - Camera-only issue evidence capture with a visible FixMyIndia GPS/time stamp.
 - Automatic state/city detection, with a manual city switcher for browsing.
 - Anonymous reporting, KYC submission and rejected-KYC appeal workflow.
-- Member profiles, profile editing, followers/following, follow/unfollow and direct-message entry.
+- Member profiles with their public reports, profile editing, followers/following, follow/unfollow and direct-message entry.
 - End-to-end encrypted text conversations, realtime WebSocket events, delivery/read acknowledgements and per-chat mute controls.
 - Notification inbox, unread badge and mark-all-read action.
 - Privacy controls, blocked-account management and sign-out.

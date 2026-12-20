@@ -198,6 +198,14 @@ class ApiService {
     throw const ApiException('The issue feed returned an unexpected response.');
   }
 
+  Future<List<dynamic>> fetchUserPosts(String userId) async {
+    final result = await get('/posts/user/$userId?limit=50&offset=0');
+    if (result is List) return result;
+    throw const ApiException(
+      'The profile reports returned an unexpected response.',
+    );
+  }
+
   Future<Map<String, dynamic>?> fetchKyc() async {
     try {
       final result = await get('/users/kyc');
