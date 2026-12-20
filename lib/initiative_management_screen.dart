@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'api_service.dart';
+import 'initiative_detail_management_screen.dart';
 
 const _managerGreen = Color(0xFF16845B);
 const _managerInk = Color(0xFF172B4D);
@@ -386,6 +387,17 @@ class _InitiativeManagementScreenState
                               ),
                             ),
                           ],
+                        ),
+                        TextButton.icon(
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => InitiativeDetailManagementScreen(
+                                initiativeId: item['id'].toString(),
+                              ),
+                            ),
+                          ),
+                          icon: const Icon(Icons.tune),
+                          label: const Text('Open project operations'),
                         ),
                         if (next.isNotEmpty)
                           Align(
