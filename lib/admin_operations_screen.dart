@@ -630,12 +630,51 @@ class _AdminQueuePageState extends State<_AdminQueuePage> {
   Future<void> act(Map<String, dynamic> row, String action) async {
     final id = row['id']?.toString() ?? '';
     if (id.isEmpty) return;
+    String? decisionNote;
+    if (widget.kind == 'kyc') {
+      final controller = TextEditingController();
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(
+            action == 'approve' ? 'Approve KYC appeal' : 'Reject KYC appeal',
+          ),
+          content: TextField(
+            controller: controller,
+            minLines: 2,
+            maxLines: 4,
+            maxLength: 1000,
+            decoration: const InputDecoration(
+              labelText: 'Decision note (optional)',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Confirm'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) {
+        controller.dispose();
+        return;
+      }
+      decisionNote = controller.text.trim().isEmpty
+          ? null
+          : controller.text.trim();
+      controller.dispose();
+    }
     setState(() => busy.add(id));
     try {
       if (widget.kind == 'kyc') {
         await api.post('/admin/kyc/appeals/$id/review', {
           'decision': action,
-          'note': null,
+          'note': decisionNote,
         });
       } else if (widget.kind == 'dead') {
         await api.post('/admin/notification-outbox/$id/retry', {});
