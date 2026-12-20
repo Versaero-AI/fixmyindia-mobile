@@ -14,10 +14,19 @@ class ApiException implements Exception {
 }
 
 class ApiService {
-  ApiService({http.Client? client}) : _client = client ?? http.Client();
+  ApiService({
+    http.Client? client,
+    Future<String?> Function()? tokenReader,
+    String? baseUrl,
+  }) : _client = client ?? http.Client(),
+       _tokenReader =
+           tokenReader ?? (() => _secureStorage.read(key: _tokenKey)),
+       _baseUrl = baseUrl ?? ApiService.baseUrl;
   static const String baseUrl = String.fromEnvironment('API_BASE_URL');
   static const String _tokenKey = 'fixmyindia_access_token';
   final http.Client _client;
+  final Future<String?> Function() _tokenReader;
+  final String _baseUrl;
   static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
 
   static bool isSecureApiBaseUrl(String value) {
@@ -31,8 +40,8 @@ class ApiService {
         !uri.hasFragment;
   }
 
-  bool get isConfigured => isSecureApiBaseUrl(baseUrl);
-  Future<String?> readToken() => _secureStorage.read(key: _tokenKey);
+  bool get isConfigured => isSecureApiBaseUrl(_baseUrl);
+  Future<String?> readToken() => _tokenReader();
   Future<void> saveToken(String token) =>
       _secureStorage.write(key: _tokenKey, value: token);
   Future<void> logout() => _secureStorage.delete(key: _tokenKey);
@@ -42,9 +51,9 @@ class ApiService {
       throw const ApiException(
         'The API address has not been configured for this build.',
       );
-    final normalizedBase = baseUrl.endsWith('/')
-        ? baseUrl.substring(0, baseUrl.length - 1)
-        : baseUrl;
+    final normalizedBase = _baseUrl.endsWith('/')
+        ? _baseUrl.substring(0, _baseUrl.length - 1)
+        : _baseUrl;
     return Uri.parse('$normalizedBase$path');
   }
 
@@ -183,19 +192,42 @@ class ApiService {
     String? state,
     String? district,
     bool following = false,
+    bool loadAllPages = false,
+    int maxRecords = 500,
   }) async {
-    final query = <String, String>{
-      'sort': 'recent',
-      'limit': '50',
-      'offset': '0',
-    };
-    if (state != null && state.trim().isNotEmpty) query['state'] = state.trim();
-    if (district != null && district.trim().isNotEmpty)
-      query['district'] = district.trim();
     final path = following ? '/posts/following' : '/posts';
-    final result = await get('$path?${Uri(queryParameters: query).query}');
-    if (result is List) return result;
-    throw const ApiException('The issue feed returned an unexpected response.');
+    final pageSize = loadAllPages && !following ? 100 : 50;
+    final recordLimit = loadAllPages && !following
+        ? maxRecords.clamp(pageSize, 1000).toInt()
+        : pageSize;
+    final collected = <dynamic>[];
+
+    while (true) {
+      final query = <String, String>{
+        'sort': 'recent',
+        'limit': pageSize.toString(),
+        'offset': collected.length.toString(),
+      };
+      if (state != null && state.trim().isNotEmpty) {
+        query['state'] = state.trim();
+      }
+      if (district != null && district.trim().isNotEmpty) {
+        query['district'] = district.trim();
+      }
+
+      final result = await get(path + '?' + Uri(queryParameters: query).query);
+      if (result is! List) {
+        throw const ApiException(
+          'The issue feed returned an unexpected response.',
+        );
+      }
+      collected.addAll(result);
+      if (result.length < pageSize || collected.length >= recordLimit) {
+        return collected.length > recordLimit
+            ? collected.sublist(0, recordLimit)
+            : collected;
+      }
+    }
   }
 
   Future<List<dynamic>> fetchUserPosts(String userId) async {

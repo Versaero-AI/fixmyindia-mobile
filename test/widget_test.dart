@@ -1,8 +1,30 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:fixmyindia_mobile/api_service.dart';
 import 'package:fixmyindia_mobile/main.dart';
+
+class _PagedPostsClient extends http.BaseClient {
+  final requestedOffsets = <int>[];
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final offset = int.parse(request.url.queryParameters['offset']!);
+    final limit = int.parse(request.url.queryParameters['limit']!);
+    requestedOffsets.add(offset);
+    final count = offset == 0 ? limit : 40;
+    final posts = List.generate(
+      count,
+      (index) => {'id': 'post-' + (offset + index).toString()},
+    );
+    return http.StreamedResponse(
+      Stream.value(utf8.encode(jsonEncode(posts))),
+      200,
+    );
+  }
+}
 
 void main() {
   testWidgets(
@@ -45,6 +67,39 @@ void main() {
         isFalse,
       );
     });
+  });
+
+  test(
+    'map report loading pages through results without changing feed size',
+    () async {
+      final client = _PagedPostsClient();
+      final service = ApiService(
+        client: client,
+        tokenReader: () async => null,
+        baseUrl: 'https://api.example.com',
+      );
+
+      final mapPosts = await service.fetchPosts(loadAllPages: true);
+
+      expect(mapPosts, hasLength(140));
+      expect(client.requestedOffsets, [0, 100]);
+      expect(mapPosts.first['id'], 'post-0');
+      expect(mapPosts.last['id'], 'post-139');
+    },
+  );
+
+  test('regular feed remains a single lightweight page', () async {
+    final client = _PagedPostsClient();
+    final service = ApiService(
+      client: client,
+      tokenReader: () async => null,
+      baseUrl: 'https://api.example.com',
+    );
+
+    final posts = await service.fetchPosts();
+
+    expect(posts, hasLength(50));
+    expect(client.requestedOffsets, [0]);
   });
 
   group('ApiService.decodeResponse', () {

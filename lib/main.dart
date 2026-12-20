@@ -936,6 +936,7 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
     reports = api.fetchPosts(
       state: widget.stateName,
       district: widget.districtName,
+      loadAllPages: true,
     );
   }
 
@@ -1189,6 +1190,7 @@ class _MapOperationsScreenState extends State<MapOperationsScreen> {
     reports = api.fetchPosts(
       state: widget.stateName,
       district: widget.districtName,
+      loadAllPages: true,
     );
   }
 
@@ -2181,6 +2183,7 @@ class _ReportsMapState extends State<ReportsMap> {
     _reports = api.fetchPosts(
       state: widget.stateName,
       district: widget.districtName,
+      loadAllPages: true,
     );
   }
 
