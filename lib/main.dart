@@ -3284,6 +3284,7 @@ class KycScreen extends StatefulWidget {
 class _KycScreenState extends State<KycScreen> {
   final name = TextEditingController();
   final number = TextEditingController();
+  final appealReason = TextEditingController();
   final picker = ImagePicker();
   String docType = 'aadhaar';
   File? document;
@@ -3325,6 +3326,32 @@ class _KycScreenState extends State<KycScreen> {
     if (photo != null && mounted) setState(() => document = File(photo.path));
   }
 
+  Future<void> _submitAppeal() async {
+    final reason = appealReason.text.trim();
+    if (reason.length < 10) {
+      setState(
+        () => error = 'Please explain the issue in at least 10 characters.',
+      );
+      return;
+    }
+    setState(() {
+      submitting = true;
+      error = null;
+    });
+    try {
+      await api.post('/users/kyc/appeal', {'reason': reason});
+      await _load();
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('KYC appeal submitted for review')),
+        );
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally {
+      if (mounted) setState(() => submitting = false);
+    }
+  }
+
   Future<void> _submit() async {
     if (document == null ||
         name.text.trim().isEmpty ||
@@ -3363,6 +3390,7 @@ class _KycScreenState extends State<KycScreen> {
   void dispose() {
     name.dispose();
     number.dispose();
+    appealReason.dispose();
     super.dispose();
   }
 
@@ -3409,6 +3437,35 @@ class _KycScreenState extends State<KycScreen> {
                           style: const TextStyle(color: Colors.red),
                         ),
                       ),
+                    if (status?['status'] == 'rejected') ...[
+                      const SizedBox(height: 12),
+                      if ((status?['appeal'] is Map) &&
+                          status?['appeal']['status'] == 'pending')
+                        const Text(
+                          'Your appeal is pending review.',
+                          style: TextStyle(
+                            color: green,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        )
+                      else ...[
+                        TextField(
+                          controller: appealReason,
+                          minLines: 2,
+                          maxLines: 4,
+                          maxLength: 1000,
+                          decoration: const InputDecoration(
+                            labelText: 'Request a review',
+                            hintText: 'Explain why you believe this decision should be reviewed.',
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: submitting ? null : _submitAppeal,
+                          icon: const Icon(Icons.rate_review_outlined),
+                          label: const Text('Submit KYC appeal'),
+                        ),
+                      ],
+                    ],
                   ],
                 ),
               ),
