@@ -19,6 +19,7 @@ import 'realtime_service.dart';
 import 'push_service.dart';
 import 'input_validation.dart';
 import 'initiatives_screen.dart';
+import 'support_screen.dart';
 
 const ink = Color(0xFF172B4D);
 const green = Color(0xFF16845B);
@@ -3724,6 +3725,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
       child: ListView(
         padding: const EdgeInsets.all(22),
         children: [
+          Card(
+            color: Colors.white,
+            child: ListTile(
+              leading: const Icon(Icons.support_agent, color: green),
+              title: const Text(
+                'Help & support',
+                style: TextStyle(color: ink, fontWeight: FontWeight.w800),
+              ),
+              subtitle: const Text('Create tickets and track replies'),
+              trailing: const Icon(Icons.chevron_right, color: green),
+              onTap: () => Navigator.of(
+                context,
+              ).push(MaterialPageRoute(builder: (_) => const SupportScreen())),
+            ),
+          ),
+          const SizedBox(height: 10),
           Card(
             color: const Color(0xFFE5F3EB),
             child: ListTile(
