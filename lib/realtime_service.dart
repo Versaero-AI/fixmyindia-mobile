@@ -40,10 +40,12 @@ class RealtimeService {
   bool _cursorLoaded = false;
   Future<void> _cursorWriteChain = Future<void>.value();
   final Map<String, bool> _pendingAcknowledgements = {};
+  final Map<String, bool> _inFlightAcknowledgements = {};
 
   Stream<Map<String, dynamic>> get events => _events.stream;
   bool get isConnected => _channel != null;
-  int get pendingAcknowledgementCount => _pendingAcknowledgements.length;
+  int get pendingAcknowledgementCount =>
+      _pendingAcknowledgements.length + _inFlightAcknowledgements.length;
   String? get lastEventId => _lastEventId;
 
   void acknowledge(String messageId, {bool read = false}) {
@@ -59,6 +61,9 @@ class RealtimeService {
     final channel = _channel;
     if (channel == null || _pendingAcknowledgements.isEmpty) return;
     for (final entry in _pendingAcknowledgements.entries.toList()) {
+      // Keep at most one unconfirmed receipt per message. A stronger read
+      // receipt can remain queued until the delivered receipt is confirmed.
+      if (_inFlightAcknowledgements.containsKey(entry.key)) continue;
       try {
         channel.sink.add(
           jsonEncode({
@@ -68,6 +73,7 @@ class RealtimeService {
           }),
         );
         _pendingAcknowledgements.remove(entry.key);
+        _inFlightAcknowledgements[entry.key] = entry.value;
       } catch (_) {
         // Leave unsent receipts queued for the next connection.
         return;
@@ -164,10 +170,15 @@ class RealtimeService {
         _flushAcknowledgements();
         return;
       }
-      if (event['type'] == 'pong' ||
-          event['type'] == 'replayed' ||
-          event['type'] == 'ack:ok')
+      if (event['type'] == 'ack:ok') {
+        final messageId = event['messageId']?.toString();
+        if (messageId != null) {
+          _inFlightAcknowledgements.remove(messageId);
+          _flushAcknowledgements();
+        }
         return;
+      }
+      if (event['type'] == 'pong' || event['type'] == 'replayed') return;
       final id = event['eventId'];
       if (id is String && id.isNotEmpty) {
         _lastEventId = id;
@@ -183,9 +194,18 @@ class RealtimeService {
     }
   }
 
+  void _restoreInFlightAcknowledgements() {
+    for (final entry in _inFlightAcknowledgements.entries) {
+      _pendingAcknowledgements[entry.key] =
+          entry.value || (_pendingAcknowledgements[entry.key] ?? false);
+    }
+    _inFlightAcknowledgements.clear();
+  }
+
   void _lost(WebSocketChannel channel) {
     if (!identical(_channel, channel)) return;
     _channel = null;
+    _restoreInFlightAcknowledgements();
     _heartbeat?.cancel();
     _heartbeat = null;
     _subscription = null;
@@ -202,6 +222,7 @@ class RealtimeService {
 
   Future<void> disconnect() async {
     _wanted = false;
+    _restoreInFlightAcknowledgements();
     _retryTimer?.cancel();
     _heartbeat?.cancel();
     final sub = _subscription;
