@@ -2303,10 +2303,11 @@ class _InboxScreenState extends State<InboxScreen>
                                 widget.onNotificationsChanged();
                               }
                             } catch (e) {
-                              if (mounted)
+                              if (context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(content: Text(e.toString())),
                                 );
+                              }
                             }
                           }
                         },
