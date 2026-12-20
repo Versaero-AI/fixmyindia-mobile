@@ -1684,12 +1684,17 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
   bool sending = false;
   bool muted = false;
   bool changingMute = false;
+  bool loadingOlder = false;
+  String? olderCursor;
+  bool hasOlderMessages = true;
+  final ScrollController _messageScroll = ScrollController();
   StreamSubscription<Map<String, dynamic>>? _realtimeSub;
   @override
   void initState() {
     super.initState();
     setup = _setup();
     messages = Future.value([]);
+    _messageScroll.addListener(_onMessageScroll);
     _realtimeSub = realtime.events.listen((event) {
       final conversationId = event['conversationId']?.toString();
       final messageId = event['messageId']?.toString();
@@ -1740,9 +1745,15 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
 
   Future<void> _load() async {
     final data = await api.get(
-      '/chat/conversations/${widget.conversationId}/messages?limit=100&offset=0',
+      '/chat/conversations/${widget.conversationId}/messages?limit=100&cursor=latest',
     );
-    final rows = data is List ? data : <dynamic>[];
+    final rows = data is Map && data['messages'] is List
+        ? List<dynamic>.from(data['messages'] as List)
+        : data is List
+        ? data
+        : <dynamic>[];
+    olderCursor = data is Map ? data['nextCursor']?.toString() : null;
+    hasOlderMessages = olderCursor != null && olderCursor!.isNotEmpty;
     // Opening a conversation means every already-loaded incoming message has
     // been seen, not just messages that arrive while this screen is open.
     for (final row in rows) {
@@ -1751,6 +1762,65 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
       if (id != null && id.isNotEmpty) realtime.acknowledge(id, read: true);
     }
     messages = Future.value(rows);
+  }
+
+  void _onMessageScroll() {
+    if (_messageScroll.hasClients && _messageScroll.position.pixels <= 80) {
+      unawaited(_loadOlderMessages());
+    }
+  }
+
+  Future<void> _loadOlderMessages() async {
+    final cursor = olderCursor;
+    if (loadingOlder || !hasOlderMessages || cursor == null || cursor.isEmpty)
+      return;
+    loadingOlder = true;
+    try {
+      final data = await api.get(
+        '/chat/conversations/${widget.conversationId}/messages?limit=100&cursor=${Uri.encodeQueryComponent(cursor)}',
+      );
+      if (!mounted || data is! Map || data['messages'] is! List) return;
+      final older = List<dynamic>.from(data['messages'] as List);
+      final current = await messages;
+      final known = current
+          .whereType<Map>()
+          .map((m) => m['id']?.toString())
+          .toSet();
+      final unique = older
+          .where((m) => m is Map && !known.contains(m['id']?.toString()))
+          .toList();
+      for (final row in unique) {
+        if (row is! Map || row['senderId']?.toString() == myId) continue;
+        final id = row['id']?.toString();
+        if (id != null && id.isNotEmpty) realtime.acknowledge(id, read: true);
+      }
+      olderCursor = data['nextCursor']?.toString();
+      hasOlderMessages = olderCursor != null && olderCursor!.isNotEmpty;
+      if (unique.isNotEmpty) {
+        final previousExtent = _messageScroll.hasClients
+            ? _messageScroll.position.maxScrollExtent
+            : 0.0;
+        setState(() => messages = Future.value([...unique, ...current]));
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!_messageScroll.hasClients || !mounted) return;
+          final addedExtent =
+              _messageScroll.position.maxScrollExtent - previousExtent;
+          _messageScroll.jumpTo(
+            (_messageScroll.position.pixels + addedExtent).clamp(
+              0.0,
+              _messageScroll.position.maxScrollExtent,
+            ),
+          );
+        });
+      }
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not load older messages: $e')),
+        );
+    } finally {
+      loadingOlder = false;
+    }
   }
 
   Future<void> _toggleMute() async {
@@ -1819,6 +1889,8 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
   @override
   void dispose() {
     _realtimeSub?.cancel();
+    _messageScroll.removeListener(_onMessageScroll);
+    _messageScroll.dispose();
     controller.dispose();
     super.dispose();
   }
@@ -1880,6 +1952,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
                       message: 'Messages are encrypted on your device before they leave it.',
                     );
                   return ListView.builder(
+                    controller: _messageScroll,
                     reverse: false,
                     padding: const EdgeInsets.all(14),
                     itemCount: rows.length,
