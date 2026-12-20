@@ -87,11 +87,30 @@ class _SupportScreenState extends State<SupportScreen> {
       message.dispose();
       return;
     }
+    final subjectText = subject.text.trim();
+    final categoryText = category.text.trim();
+    final messageText = message.text.trim();
+    String? validationError;
+    if (subjectText.length < 5 || subjectText.length > 200) {
+      validationError = 'Subject must be between 5 and 200 characters.';
+    } else if (categoryText.length > 40) {
+      validationError = 'Category must be 40 characters or fewer.';
+    } else if (messageText.length < 2 || messageText.length > 5000) {
+      validationError = 'Message must be between 2 and 5,000 characters.';
+    }
+    if (validationError != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(validationError)));
+      subject.dispose();
+      category.dispose();
+      message.dispose();
+      return;
+    }
     try {
       await api.post('/support/tickets', {
-        'subject': subject.text.trim(),
-        'category': category.text.trim().isEmpty ? null : category.text.trim(),
-        'message': message.text.trim(),
+        'subject': subjectText,
+        'category': categoryText.isEmpty ? null : categoryText,
+        'message': messageText,
       });
       if (!mounted) return;
       Navigator.pop(context);
