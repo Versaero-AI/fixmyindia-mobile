@@ -31,8 +31,8 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>FixMyIndia uses your location to place a report accurately. Anonymous reports show an approximate public location.</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Choose a photo that helps explain the local issue you are reporting.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>FixMyIndia uses the camera to capture original, location-stamped evidence for community reports and identity verification.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

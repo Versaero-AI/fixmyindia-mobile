@@ -2035,6 +2035,21 @@ class _ReportScreenState extends State<ReportScreen> {
   String? error;
 
   @override
+  void initState() {
+    super.initState();
+    _loadReportDefaults();
+  }
+
+  Future<void> _loadReportDefaults() async {
+    try {
+      final profile = await api.get('/users/me');
+      if (mounted && profile is Map) {
+        setState(() => anonymous = profile['defaultAnonymous'] == true);
+      }
+    } catch (_) {}
+  }
+
+  @override
   void dispose() {
     category.dispose();
     description.dispose();
