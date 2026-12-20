@@ -15,6 +15,7 @@ import 'package:intl/intl.dart';
 
 import 'api_service.dart';
 import 'feed_cache.dart';
+import 'report_draft_store.dart';
 import 'chat_crypto.dart';
 import 'realtime_service.dart';
 import 'push_service.dart';
@@ -3008,8 +3009,12 @@ class _ReportScreenState extends State<ReportScreen> {
   String capturedState = '';
   String capturedDistrict = '';
   final picker = ImagePicker();
+  final ReportDraftStore _draftStore = ReportDraftStore();
   File? image;
   String? _uploadedImagePath;
+  String? _draftVoiceSubmissionId;
+  bool _draftAvailable = false;
+  bool _draftBusy = false;
   Position? capturedPosition;
   bool anonymous = true;
   bool busy = false;
@@ -3021,7 +3026,95 @@ class _ReportScreenState extends State<ReportScreen> {
     if (widget.voiceTranscript != null) {
       description.text = widget.voiceTranscript!;
     }
+    _draftVoiceSubmissionId = widget.voiceSubmissionId;
     _loadReportDefaults();
+    _checkSavedDraft();
+  }
+
+  Future<void> _checkSavedDraft() async {
+    final draft = await _draftStore.load();
+    if (mounted) setState(() => _draftAvailable = draft != null);
+  }
+
+  Future<void> _saveDraft() async {
+    if (image == null || capturedPosition == null) {
+      setState(
+        () =>
+            error = 'Take an issue photo with location before saving a draft.',
+      );
+      return;
+    }
+    setState(() {
+      _draftBusy = true;
+      error = null;
+    });
+    try {
+      await _draftStore.save(
+        category: category.text.trim(),
+        description: description.text.trim(),
+        image: image!,
+        latitude: capturedPosition!.latitude,
+        longitude: capturedPosition!.longitude,
+        state: capturedState,
+        district: capturedDistrict,
+        anonymous: anonymous,
+        voiceSubmissionId: _draftVoiceSubmissionId,
+      );
+      if (!mounted) return;
+      setState(() => _draftAvailable = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Report draft saved securely on this device.'),
+        ),
+      );
+    } catch (e) {
+      if (mounted) setState(() => error = 'Could not save the draft: $e');
+    } finally {
+      if (mounted) setState(() => _draftBusy = false);
+    }
+  }
+
+  Future<void> _restoreDraft() async {
+    setState(() => _draftBusy = true);
+    try {
+      final draft = await _draftStore.load();
+      if (draft == null) {
+        if (mounted) setState(() => _draftAvailable = false);
+        return;
+      }
+      if (!mounted) return;
+      category.text = draft.category;
+      description.text = draft.description;
+      setState(() {
+        image = File(draft.imagePath);
+        capturedPosition = Position(
+          latitude: draft.latitude,
+          longitude: draft.longitude,
+          timestamp: DateTime.now(),
+          accuracy: 0,
+          altitude: 0,
+          altitudeAccuracy: 0,
+          heading: 0,
+          headingAccuracy: 0,
+          speed: 0,
+          speedAccuracy: 0,
+        );
+        capturedState = draft.state;
+        capturedDistrict = draft.district;
+        anonymous = draft.anonymous;
+        _draftVoiceSubmissionId = draft.voiceSubmissionId;
+        _uploadedImagePath = null;
+        _draftAvailable = false;
+        error = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Saved report draft restored.')),
+      );
+    } catch (e) {
+      if (mounted) setState(() => error = 'Could not restore the draft: $e');
+    } finally {
+      if (mounted) setState(() => _draftBusy = false);
+    }
   }
 
   @override
@@ -3030,6 +3123,7 @@ class _ReportScreenState extends State<ReportScreen> {
     if (widget.voiceSubmissionId != null &&
         widget.voiceSubmissionId != oldWidget.voiceSubmissionId) {
       description.text = widget.voiceTranscript ?? '';
+      _draftVoiceSubmissionId = widget.voiceSubmissionId;
       error = null;
     }
   }
@@ -3173,8 +3267,9 @@ class _ReportScreenState extends State<ReportScreen> {
         state: capturedState,
         district: capturedDistrict,
         anonymous: anonymous,
-        voiceSubmissionId: widget.voiceSubmissionId,
+        voiceSubmissionId: _draftVoiceSubmissionId,
       );
+      await _draftStore.clear();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -3191,6 +3286,8 @@ class _ReportScreenState extends State<ReportScreen> {
         _uploadedImagePath = null;
         capturedPosition = null;
         anonymous = true;
+        _draftAvailable = false;
+        _draftVoiceSubmissionId = null;
       });
       widget.onSubmitted();
     } on ApiException catch (e) {
@@ -3365,6 +3462,29 @@ class _ReportScreenState extends State<ReportScreen> {
               label: const Text('Complete identity verification'),
             ),
           ),
+        if (_draftAvailable)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: busy || _draftBusy ? null : _restoreDraft,
+              icon: const Icon(Icons.restore_rounded),
+              label: const Text('Restore saved draft'),
+            ),
+          ),
+        OutlinedButton.icon(
+          onPressed: busy || _draftBusy ? null : _saveDraft,
+          icon: _draftBusy
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.save_outlined),
+          label: Text(
+            _draftBusy ? 'Saving draft…' : 'Save draft on this device',
+          ),
+        ),
+        const SizedBox(height: 8),
         ElevatedButton.icon(
           onPressed: busy ? null : submit,
           icon: busy
