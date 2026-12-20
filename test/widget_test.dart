@@ -7,6 +7,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'package:fixmyindia_mobile/api_service.dart';
 import 'package:fixmyindia_mobile/main.dart';
+import 'package:fixmyindia_mobile/map_utils.dart';
 import 'package:fixmyindia_mobile/input_validation.dart';
 import 'package:fixmyindia_mobile/realtime_service.dart';
 
@@ -76,6 +77,20 @@ class _PagedPostsClient extends http.BaseClient {
 }
 
 void main() {
+  test('map coordinates reject missing, invalid and default locations', () {
+    expect(reportMapPoint({'lat': null, 'lng': 85}), isNull);
+    expect(reportMapPoint({'lat': '20.2', 'lng': 85}), isNull);
+    expect(reportMapPoint({'lat': 91, 'lng': 85}), isNull);
+    expect(reportMapPoint({'lat': 20, 'lng': 181}), isNull);
+    expect(reportMapPoint({'lat': 0, 'lng': 0}), isNull);
+  });
+
+  test('map coordinates preserve valid GPS points', () {
+    final point = reportMapPoint({'lat': 20.2961, 'lng': 85.8245});
+    expect(point?.latitude, closeTo(20.2961, 0.000001));
+    expect(point?.longitude, closeTo(85.8245, 0.000001));
+  });
+
   test('Indian mobile validation accepts only ten-digit mobile numbers', () {
     expect(isValidIndianMobile('9876543210'), isTrue);
     expect(isValidIndianMobile(' 9876543210 '), isTrue);

@@ -18,6 +18,7 @@ import 'chat_crypto.dart';
 import 'realtime_service.dart';
 import 'push_service.dart';
 import 'input_validation.dart';
+import 'map_utils.dart';
 import 'initiatives_screen.dart';
 import 'support_screen.dart';
 import 'government_case_screen.dart';
@@ -949,11 +950,12 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
   final mapController = MapController();
   late Future<List<dynamic>> reports;
   LatLng? me;
+  bool mapReady = false;
   @override
   void initState() {
     super.initState();
     _load();
-    _locate();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _locate());
   }
 
   @override
@@ -980,10 +982,15 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever)
         return;
-      final p = await Geolocator.getCurrentPosition();
+      final p = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 12),
+        ),
+      );
       if (!mounted) return;
       setState(() => me = LatLng(p.latitude, p.longitude));
-      mapController.move(me!, 14);
+      if (mapReady) mapController.move(me!, 14);
     } catch (_) {}
   }
 
@@ -1025,15 +1032,12 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
               final items = (snapshot.data ?? [])
                   .whereType<Map>()
                   .map((e) => Map<String, dynamic>.from(e))
-                  .where((e) => e['lat'] is num && e['lng'] is num)
+                  .where((e) => reportMapPoint(e) != null)
                   .toList();
               final center =
                   me ??
                   (items.isNotEmpty
-                      ? LatLng(
-                          (items.first['lat'] as num).toDouble(),
-                          (items.first['lng'] as num).toDouble(),
-                        )
+                      ? reportMapPoint(items.first)!
                       : const LatLng(20.5937, 78.9629));
               return Stack(
                 children: [
@@ -1042,6 +1046,10 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
                     options: MapOptions(
                       initialCenter: center,
                       initialZoom: me == null ? 5 : 13,
+                      onMapReady: () {
+                        mapReady = true;
+                        if (me != null) mapController.move(me!, 14);
+                      },
                     ),
                     children: [
                       TileLayer(
@@ -1074,10 +1082,7 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
                             ),
                           ...items.map(
                             (p) => Marker(
-                              point: LatLng(
-                                (p['lat'] as num).toDouble(),
-                                (p['lng'] as num).toDouble(),
-                              ),
+                              point: reportMapPoint(p)!,
                               width: 42,
                               height: 42,
                               child: IconButton(
@@ -1464,7 +1469,7 @@ class _MapOperationsScreenState extends State<MapOperationsScreen> {
               final all = (snapshot.data ?? [])
                   .whereType<Map>()
                   .map((e) => Map<String, dynamic>.from(e))
-                  .where((e) => e['lat'] is num && e['lng'] is num)
+                  .where((e) => reportMapPoint(e) != null)
                   .toList();
               final q = searchController.text.trim().toLowerCase();
               final items = all.where((p) {
@@ -1484,10 +1489,7 @@ class _MapOperationsScreenState extends State<MapOperationsScreen> {
               final center =
                   me ??
                   (items.isNotEmpty
-                      ? LatLng(
-                          (items.first['lat'] as num).toDouble(),
-                          (items.first['lng'] as num).toDouble(),
-                        )
+                      ? reportMapPoint(items.first)!
                       : const LatLng(20.5937, 78.9629));
               return Stack(
                 children: [
@@ -1533,10 +1535,7 @@ class _MapOperationsScreenState extends State<MapOperationsScreen> {
                           if (showReports)
                             ...items.map(
                               (p) => Marker(
-                                point: LatLng(
-                                  (p['lat'] as num).toDouble(),
-                                  (p['lng'] as num).toDouble(),
-                                ),
+                                point: reportMapPoint(p)!,
                                 width: 44,
                                 height: 44,
                                 child: IconButton(
