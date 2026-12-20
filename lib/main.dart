@@ -1702,11 +1702,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
         if (messageId != null && messageId.isNotEmpty) {
           realtime.acknowledge(messageId, read: true);
         }
-        unawaited(
-          _load().then((_) {
-            if (mounted) setState(() {});
-          }),
-        );
+        unawaited(_refreshLatestMessages());
       }
     });
   }
@@ -1762,6 +1758,70 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
       if (id != null && id.isNotEmpty) realtime.acknowledge(id, read: true);
     }
     messages = Future.value(rows);
+  }
+
+  Future<void> _refreshLatestMessages() async {
+    try {
+      final data = await api.get(
+        '/chat/conversations/${widget.conversationId}/messages?limit=100&cursor=latest',
+      );
+      if (!mounted) return;
+      final latest = data is Map && data['messages'] is List
+          ? List<dynamic>.from(data['messages'] as List)
+          : data is List
+          ? data
+          : <dynamic>[];
+      final current = await messages;
+      final byId = <String, dynamic>{};
+      for (final row in current) {
+        if (row is Map && row['id'] != null) byId[row['id'].toString()] = row;
+      }
+      for (final row in latest) {
+        if (row is Map && row['id'] != null) {
+          byId[row['id'].toString()] = row;
+          if (row['senderId']?.toString() != myId) {
+            realtime.acknowledge(row['id'].toString(), read: true);
+          }
+        }
+      }
+      final merged = byId.values.toList()
+        ..sort((a, b) {
+          final at =
+              DateTime.tryParse(a['createdAt']?.toString() ?? '') ??
+              DateTime(1970);
+          final bt =
+              DateTime.tryParse(b['createdAt']?.toString() ?? '') ??
+              DateTime(1970);
+          final byTime = at.compareTo(bt);
+          return byTime != 0
+              ? byTime
+              : (a['id']?.toString() ?? '').compareTo(
+                  b['id']?.toString() ?? '',
+                );
+        });
+      if (data is Map && current.isEmpty) {
+        olderCursor = data['nextCursor']?.toString();
+        hasOlderMessages = olderCursor != null && olderCursor!.isNotEmpty;
+      }
+      if (merged.length != current.length || latest.isNotEmpty) {
+        final wasNearBottom =
+            _messageScroll.hasClients &&
+            _messageScroll.position.maxScrollExtent -
+                    _messageScroll.position.pixels <
+                120;
+        setState(() => messages = Future.value(merged));
+        if (wasNearBottom) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (_messageScroll.hasClients && mounted) {
+              _messageScroll.jumpTo(_messageScroll.position.maxScrollExtent);
+            }
+          });
+        }
+      }
+    } catch (_) {
+      // Keep the already-rendered conversation available during transient
+      // network failures; a later realtime event or explicit send retries.
+    }
   }
 
   void _onMessageScroll() {
@@ -1860,8 +1920,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
         'ciphertext': encrypted,
       });
       controller.clear();
-      await _load();
-      if (mounted) setState(() {});
+      await _refreshLatestMessages();
     } catch (e) {
       if (mounted)
         ScaffoldMessenger.of(context)
