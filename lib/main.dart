@@ -1837,6 +1837,10 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
   late Future<List<dynamic>> messages;
   String? peerKey, myId, error;
   bool sending = false;
+  String? _pendingMessageRequestId;
+  String? _pendingMessageText;
+  String? _pendingEncryptedMessage;
+  static const Uuid _messageUuid = Uuid();
   bool muted = false;
   bool changingMute = false;
   bool loadingOlder = false;
@@ -2065,17 +2069,26 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
   Future<void> _send() async {
     final text = controller.text.trim();
     if (text.isEmpty || sending || peerKey == null) return;
+    if (_pendingMessageRequestId == null || _pendingMessageText != text) {
+      _pendingMessageRequestId = _messageUuid.v4();
+      _pendingMessageText = text;
+      _pendingEncryptedMessage = null;
+    }
     setState(() => sending = true);
     try {
-      final encrypted = await crypto.encrypt(
+      _pendingEncryptedMessage ??= await crypto.encrypt(
         widget.conversationId,
         peerKey!,
         text,
       );
       await api.post('/chat/conversations/${widget.conversationId}/messages', {
         'type': 'text',
-        'ciphertext': encrypted,
+        'ciphertext': _pendingEncryptedMessage,
+        'clientRequestId': _pendingMessageRequestId,
       });
+      _pendingMessageRequestId = null;
+      _pendingMessageText = null;
+      _pendingEncryptedMessage = null;
       controller.clear();
       await _refreshLatestMessages();
     } catch (e) {
