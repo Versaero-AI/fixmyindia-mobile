@@ -21,6 +21,7 @@ import 'input_validation.dart';
 import 'map_utils.dart';
 import 'initiatives_screen.dart';
 import 'initiative_outcome_review_screen.dart';
+import 'incoming_contribution_claims_screen.dart';
 import 'support_screen.dart';
 import 'government_case_screen.dart';
 import 'government_operations_screen.dart';
@@ -2387,8 +2388,18 @@ class _InboxScreenState extends State<InboxScreen>
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(content: Text(e.toString())),
                                 );
+                                return;
                               }
                             }
+                          }
+                          if (!context.mounted) return;
+                          if (n['type'] == 'initiative_contribution_claim') {
+                            await Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    const IncomingContributionClaimsScreen(),
+                              ),
+                            );
                           }
                         },
                       );
