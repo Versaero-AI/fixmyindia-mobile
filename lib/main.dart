@@ -2668,6 +2668,7 @@ class _ReportScreenState extends State<ReportScreen> {
   String capturedDistrict = '';
   final picker = ImagePicker();
   File? image;
+  String? _uploadedImagePath;
   Position? capturedPosition;
   bool anonymous = true;
   bool busy = false;
@@ -2757,6 +2758,8 @@ class _ReportScreenState extends State<ReportScreen> {
         if (mounted)
           setState(() {
             image = stamped;
+            // A newly captured photo must never reuse a previous upload path.
+            _uploadedImagePath = null;
             capturedPosition = position;
             capturedState = state;
             capturedDistrict = city;
@@ -2804,7 +2807,9 @@ class _ReportScreenState extends State<ReportScreen> {
     });
     try {
       final position = capturedPosition!;
-      final path = await api.uploadPublicImage(image!);
+      // Preserve the successful upload path if post creation fails. A retry
+      // then submits the same evidence instead of uploading duplicate files.
+      final path = _uploadedImagePath ??= await api.uploadPublicImage(image!);
       await api.createIssue(
         imageUrl: path,
         description: description.text.trim(),
@@ -2828,6 +2833,7 @@ class _ReportScreenState extends State<ReportScreen> {
       capturedDistrict = '';
       setState(() {
         image = null;
+        _uploadedImagePath = null;
         capturedPosition = null;
         anonymous = true;
       });
