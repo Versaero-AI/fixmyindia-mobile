@@ -1200,6 +1200,7 @@ class _MapOperationsScreenState extends State<MapOperationsScreen> {
   bool showReports = true;
   bool showMyLocation = true;
   String category = 'All categories';
+  List<String> availableCategories = const ['All categories'];
   bool mapReady = false;
 
   @override
@@ -1224,11 +1225,31 @@ class _MapOperationsScreenState extends State<MapOperationsScreen> {
   }
 
   void _load() {
-    reports = api.fetchPosts(
-      state: widget.stateName,
-      district: widget.districtName,
-      loadAllPages: true,
-    );
+    reports = api
+        .fetchPosts(
+          state: widget.stateName,
+          district: widget.districtName,
+          loadAllPages: true,
+        )
+        .then((rows) {
+          final categories =
+              rows
+                  .whereType<Map>()
+                  .map((row) => (row['category'] ?? '').toString().trim())
+                  .where((value) => value.isNotEmpty)
+                  .toSet()
+                  .toList()
+                ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+          if (mounted) {
+            setState(() {
+              availableCategories = ['All categories', ...categories];
+              if (!availableCategories.contains(category)) {
+                category = 'All categories';
+              }
+            });
+          }
+          return rows;
+        });
   }
 
   Future<void> _locate() async {
@@ -1390,21 +1411,15 @@ class _MapOperationsScreenState extends State<MapOperationsScreen> {
                           vertical: 10,
                         ),
                       ),
-                      items:
-                          const [
-                                'All categories',
-                                'Road',
-                                'Water',
-                                'Electricity',
-                                'Waste',
-                                'Drainage',
-                                'Other',
-                              ]
-                              .map(
-                                (v) =>
-                                    DropdownMenuItem(value: v, child: Text(v)),
-                              )
-                              .toList(),
+                      initialValue: availableCategories.contains(category)
+                          ? category
+                          : 'All categories',
+                      items: availableCategories.map((value) {
+                        return DropdownMenuItem<String>(
+                          value: value,
+                          child: Text(value, overflow: TextOverflow.ellipsis),
+                        );
+                      }).toList(),
                       onChanged: (v) =>
                           setState(() => category = v ?? 'All categories'),
                     ),
@@ -1615,6 +1630,35 @@ class _MapOperationsScreenState extends State<MapOperationsScreen> {
                   if (snapshot.connectionState == ConnectionState.waiting)
                     const Center(
                       child: CircularProgressIndicator(color: green),
+                    ),
+                  if (snapshot.connectionState == ConnectionState.done &&
+                      !snapshot.hasError &&
+                      items.isEmpty)
+                    Center(
+                      child: Container(
+                        margin: const EdgeInsets.all(24),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 14,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: .96),
+                          borderRadius: BorderRadius.circular(14),
+                          boxShadow: const [
+                            BoxShadow(color: Color(0x18000000), blurRadius: 12),
+                          ],
+                        ),
+                        child: Text(
+                          all.isEmpty
+                              ? 'No reports with valid map locations yet.'
+                              : 'No reports match these filters.',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: ink,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
                     ),
                   if (snapshot.hasError)
                     Center(
