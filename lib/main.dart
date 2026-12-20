@@ -2476,6 +2476,41 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
     }
   }
 
+  Future<void> blockUser(String displayName) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Block this account?'),
+        content: Text(
+          '$displayName will no longer be able to interact with you. You can unblock them later in Privacy and safety.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Block account'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    try {
+      await api.post('/users/block/${widget.userId}', const {});
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Account blocked')));
+        Navigator.of(context).pop();
+      }
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
   Future<void> message(String displayName) async {
     setState(() => busy = true);
     try {
@@ -2503,7 +2538,25 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Community profile')),
+    appBar: AppBar(
+      title: const Text('Community profile'),
+      actions: [
+        PopupMenuButton<String>(
+          onSelected: (value) {
+            if (value == 'block') {
+              final data = profile;
+              data.then((p) {
+                if (mounted && p is Map)
+                  blockUser((p['displayName'] ?? 'This account').toString());
+              });
+            }
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'block', child: Text('Block account')),
+          ],
+        ),
+      ],
+    ),
     body: FutureBuilder<dynamic>(
       future: profile,
       builder: (context, snapshot) {
