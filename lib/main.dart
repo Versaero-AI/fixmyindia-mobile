@@ -18,6 +18,8 @@ import 'api_service.dart';
 import 'feed_cache.dart';
 import 'report_draft_store.dart';
 import 'durable_action_queue.dart';
+import 'delta_sync_service.dart';
+import 'delta_sync_store.dart';
 import 'chat_crypto.dart';
 import 'realtime_service.dart';
 import 'push_service.dart';
@@ -414,6 +416,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   String locationLabel = 'Detecting your location…';
   int unreadNotifications = 0;
   int _unreadRefreshVersion = 0;
+  bool _deltaSyncRunning = false;
   String? _voiceDraft;
   String? _voiceSubmissionId;
   StreamSubscription<Map<String, dynamic>>? _notificationEvents;
@@ -424,6 +427,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     realtime.connect();
+    unawaited(_syncDeltaFeed());
     _refreshUnread();
     _notificationEvents = realtime.events.listen((_) => _refreshUnread());
     _pushEvents = pushService.events.listen((opened) {
@@ -438,6 +442,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       realtime.connect();
+      unawaited(_syncDeltaFeed());
       _refreshUnread();
       unawaited(pushService.initialize());
     } else if (state == AppLifecycleState.paused ||
@@ -453,6 +458,26 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _pushEvents?.cancel();
     unawaited(realtime.disconnect());
     super.dispose();
+  }
+
+  Future<void> _syncDeltaFeed() async {
+    if (_deltaSyncRunning) return;
+    _deltaSyncRunning = true;
+    try {
+      final store = await DeltaSyncStore.forCurrentAccount();
+      if (store == null) return;
+      final service = DeltaSyncService(
+        api,
+        cursorReader: store.readCursor,
+        pageCommitter: store.commitPage,
+      );
+      await service.sync(apply: (_) async {}, maxPages: 10);
+    } catch (_) {
+      // Delta sync is a best-effort background refresh. Cached data remains
+      // available and the unchanged cursor makes failed pages retryable.
+    } finally {
+      _deltaSyncRunning = false;
+    }
   }
 
   Future<void> _refreshUnread() async {
@@ -2340,7 +2365,18 @@ class _InboxScreenState extends State<InboxScreen>
 
   void refresh() {
     conversations = api.get('/chat/conversations');
-    notifications = api.get('/notifications?limit=50&offset=0');
+    notifications = _loadNotifications();
+  }
+
+  Future<dynamic> _loadNotifications() async {
+    try {
+      return await api.get('/notifications?limit=50&offset=0');
+    } catch (_) {
+      final store = await DeltaSyncStore.forCurrentAccount();
+      final cached = await store?.readRows('notifications') ?? [];
+      if (cached.isNotEmpty) return cached;
+      rethrow;
+    }
   }
 
   Future<void> markAllRead() async {

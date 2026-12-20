@@ -10,12 +10,15 @@ class DeltaSyncService {
     this.api, {
     Future<String?> Function()? cursorReader,
     Future<void> Function(String)? cursorWriter,
+    Future<void> Function(Map<String, dynamic>, String)? pageCommitter,
   }) : _cursorReader = cursorReader ?? api.readDeltaSyncCursor,
-       _cursorWriter = cursorWriter ?? api.saveDeltaSyncCursor;
+       _cursorWriter = cursorWriter ?? api.saveDeltaSyncCursor,
+       _pageCommitter = pageCommitter;
 
   final ApiService api;
   final Future<String?> Function() _cursorReader;
   final Future<void> Function(String) _cursorWriter;
+  final Future<void> Function(Map<String, dynamic>, String)? _pageCommitter;
   bool _running = false;
 
   Future<int> sync({
@@ -50,9 +53,14 @@ class DeltaSyncService {
         if (nextCursor.isEmpty) {
           throw const ApiException('The sync server returned an empty cursor.');
         }
-        await apply(page);
-        // Commit only after the consumer confirms that the page was applied.
-        await _cursorWriter(nextCursor);
+        if (_pageCommitter != null) {
+          // Store and cursor are committed in one atomic local-file replacement.
+          await _pageCommitter(page, nextCursor);
+        } else {
+          await apply(page);
+          // Commit only after the consumer confirms that the page was applied.
+          await _cursorWriter(nextCursor);
+        }
         cursor = nextCursor;
         appliedPages++;
         final hasMore = Map<String, dynamic>.from(response['hasMore'] as Map);
