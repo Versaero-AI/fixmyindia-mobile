@@ -521,7 +521,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         ),
         MapExplorerScreen(stateName: browseState, districtName: browseDistrict),
         ReportScreen(onSubmitted: () => setState(() => tab = 0)),
-        InboxScreen(),
+        InboxScreen(onNotificationsChanged: _refreshUnread),
         ProfileScreen(onSignOut: _signOut),
       ],
     ),
@@ -1420,7 +1420,8 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
 }
 
 class InboxScreen extends StatefulWidget {
-  const InboxScreen({super.key});
+  const InboxScreen({super.key, required this.onNotificationsChanged});
+  final VoidCallback onNotificationsChanged;
   @override
   State<InboxScreen> createState() => _InboxScreenState();
 }
@@ -1452,7 +1453,10 @@ class _InboxScreenState extends State<InboxScreen>
   Future<void> markAllRead() async {
     try {
       await api.markNotificationsRead();
-      if (mounted) setState(refresh);
+      if (mounted) {
+        setState(refresh);
+        widget.onNotificationsChanged();
+      }
     } catch (e) {
       if (mounted)
         ScaffoldMessenger.of(context)
@@ -1610,7 +1614,10 @@ class _InboxScreenState extends State<InboxScreen>
                               await api.post('/notifications/mark-read', {
                                 'ids': [n['id']],
                               });
-                              if (mounted) setState(refresh);
+                              if (mounted) {
+                                setState(refresh);
+                                widget.onNotificationsChanged();
+                              }
                             } catch (e) {
                               if (mounted)
                                 ScaffoldMessenger.of(context).showSnackBar(
