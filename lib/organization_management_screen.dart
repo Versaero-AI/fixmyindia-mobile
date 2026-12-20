@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'api_service.dart';
+import 'initiative_management_screen.dart';
 
 const _orgGreen = Color(0xFF16845B);
 const _orgInk = Color(0xFF172B4D);
@@ -389,6 +390,29 @@ class _OrganizationManagementScreenState
                           const Text(
                             'This submission was not approved. Contact support if you need clarification.',
                             style: TextStyle(color: Colors.red),
+                          ),
+                        if (status == 'verified')
+                          Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: () => Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => InitiativeManagementScreen(
+                                      organizationId: item['id'].toString(),
+                                      organizationName: name,
+                                      state: (item['state'] ?? '').toString(),
+                                      district: item['district']?.toString(),
+                                    ),
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.dashboard_customize_outlined,
+                                ),
+                                label: const Text('Manage initiatives'),
+                              ),
+                            ),
                           ),
                       ],
                     ),
