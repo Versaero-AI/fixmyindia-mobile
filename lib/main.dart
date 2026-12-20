@@ -391,7 +391,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _refreshUnread();
     _notificationEvents = realtime.events.listen((_) => _refreshUnread());
     _pushEvents = pushService.events.listen((opened) {
-      if (opened && mounted) setState(() => tab = 3);
+      if (opened && mounted) setState(() => tab = 4);
       _refreshUnread();
     });
     unawaited(pushService.initialize());
@@ -530,6 +530,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           onChooseCity: _chooseCity,
         ),
         MapExplorerScreen(stateName: browseState, districtName: browseDistrict),
+        MapOperationsScreen(
+          stateName: browseState,
+          districtName: browseDistrict,
+        ),
         ReportScreen(onSubmitted: () => setState(() => tab = 0)),
         InboxScreen(onNotificationsChanged: _refreshUnread),
         ProfileScreen(onSignOut: _signOut),
@@ -550,6 +554,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           icon: Icon(Icons.map_outlined),
           selectedIcon: Icon(Icons.map),
           label: 'Map',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.tune_outlined),
+          selectedIcon: Icon(Icons.tune),
+          label: 'Map Ops',
         ),
         NavigationDestination(
           icon: Icon(Icons.add_a_photo_outlined),
@@ -1124,6 +1133,501 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
                       style: TextStyle(
                         fontSize: 9,
                         backgroundColor: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class MapOperationsScreen extends StatefulWidget {
+  const MapOperationsScreen({super.key, this.stateName, this.districtName});
+  final String? stateName;
+  final String? districtName;
+  @override
+  State<MapOperationsScreen> createState() => _MapOperationsScreenState();
+}
+
+class _MapOperationsScreenState extends State<MapOperationsScreen> {
+  final mapController = MapController();
+  final searchController = TextEditingController();
+  late Future<List<dynamic>> reports;
+  LatLng? me;
+  bool showReports = true;
+  bool showMyLocation = true;
+  String category = 'All categories';
+  bool mapReady = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _locate());
+  }
+
+  @override
+  void didUpdateWidget(covariant MapOperationsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.stateName != widget.stateName ||
+        oldWidget.districtName != widget.districtName)
+      _load();
+  }
+
+  @override
+  void dispose() {
+    searchController.dispose();
+    super.dispose();
+  }
+
+  void _load() {
+    reports = api.fetchPosts(
+      state: widget.stateName,
+      district: widget.districtName,
+    );
+  }
+
+  Future<void> _locate() async {
+    try {
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied)
+        permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        if (mounted)
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Location permission is needed to show your position.',
+              ),
+            ),
+          );
+        return;
+      }
+      final p = await Geolocator.getCurrentPosition();
+      if (!mounted) return;
+      final point = LatLng(p.latitude, p.longitude);
+      setState(() {
+        me = point;
+        showMyLocation = true;
+      });
+      if (mapReady) mapController.move(point, 14);
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not get your location: $e')),
+        );
+    }
+  }
+
+  void _openReport(Map<String, dynamic> p) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                (p['category'] ?? 'Community report').toString(),
+                style: const TextStyle(
+                  color: ink,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text((p['description'] ?? '').toString()),
+              const SizedBox(height: 10),
+              Text(
+                [
+                  p['district'],
+                  p['state'],
+                ].where((v) => v != null && v.toString().isNotEmpty).join(', '),
+                style: const TextStyle(
+                  color: green,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Status: ${(p['status'] ?? 'Active').toString()}',
+                style: const TextStyle(color: Color(0xFF667085), fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 8),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Map operations',
+                      style: TextStyle(
+                        color: ink,
+                        fontSize: 24,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    Text(
+                      'Control layers and inspect reports',
+                      style: TextStyle(color: Color(0xFF667085), fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Refresh map data',
+                onPressed: () => setState(_load),
+                icon: const Icon(Icons.refresh_rounded, color: ink),
+              ),
+              IconButton(
+                tooltip: 'Find my location',
+                onPressed: _locate,
+                icon: const Icon(Icons.my_location, color: green),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            children: [
+              TextField(
+                controller: searchController,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: 'Search reports, categories or areas',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: searchController.text.isEmpty
+                      ? null
+                      : IconButton(
+                          onPressed: () {
+                            searchController.clear();
+                            setState(() {});
+                          },
+                          icon: const Icon(Icons.close),
+                        ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      value: category,
+                      isDense: true,
+                      decoration: InputDecoration(
+                        labelText: 'Report layer',
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                      ),
+                      items:
+                          const [
+                                'All categories',
+                                'Road',
+                                'Water',
+                                'Electricity',
+                                'Waste',
+                                'Drainage',
+                                'Other',
+                              ]
+                              .map(
+                                (v) =>
+                                    DropdownMenuItem(value: v, child: Text(v)),
+                              )
+                              .toList(),
+                      onChanged: (v) =>
+                          setState(() => category = v ?? 'All categories'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        height: 30,
+                        child: Row(
+                          children: [
+                            Switch(
+                              value: showReports,
+                              onChanged: (v) => setState(() => showReports = v),
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            const Text(
+                              'Reports',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(
+                        height: 30,
+                        child: Row(
+                          children: [
+                            Switch(
+                              value: showMyLocation,
+                              onChanged: (v) =>
+                                  setState(() => showMyLocation = v),
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            const Text(
+                              'Me',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: FutureBuilder<List<dynamic>>(
+            future: reports,
+            builder: (context, snapshot) {
+              final all = (snapshot.data ?? [])
+                  .whereType<Map>()
+                  .map((e) => Map<String, dynamic>.from(e))
+                  .where((e) => e['lat'] is num && e['lng'] is num)
+                  .toList();
+              final q = searchController.text.trim().toLowerCase();
+              final items = all.where((p) {
+                final matchesCategory =
+                    category == 'All categories' ||
+                    (p['category'] ?? '').toString().toLowerCase().contains(
+                      category.toLowerCase(),
+                    );
+                final haystack = [
+                  p['description'],
+                  p['category'],
+                  p['district'],
+                  p['state'],
+                ].join(' ').toLowerCase();
+                return matchesCategory && (q.isEmpty || haystack.contains(q));
+              }).toList();
+              final center =
+                  me ??
+                  (items.isNotEmpty
+                      ? LatLng(
+                          (items.first['lat'] as num).toDouble(),
+                          (items.first['lng'] as num).toDouble(),
+                        )
+                      : const LatLng(20.5937, 78.9629));
+              return Stack(
+                children: [
+                  FlutterMap(
+                    mapController: mapController,
+                    options: MapOptions(
+                      initialCenter: center,
+                      initialZoom: me == null ? 5 : 13,
+                      onMapReady: () {
+                        mapReady = true;
+                        if (me != null) mapController.move(me!, 14);
+                      },
+                    ),
+                    children: [
+                      TileLayer(
+                        urlTemplate:
+                            'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                        userAgentPackageName: 'in.fixmyindia.fixmyindia_mobile',
+                      ),
+                      MarkerLayer(
+                        markers: [
+                          if (showMyLocation && me != null)
+                            Marker(
+                              point: me!,
+                              width: 54,
+                              height: 54,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: Colors.blue.withValues(alpha: .16),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.blue,
+                                    width: 2,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.person_pin_circle,
+                                  color: Colors.blue,
+                                  size: 38,
+                                ),
+                              ),
+                            ),
+                          if (showReports)
+                            ...items.map(
+                              (p) => Marker(
+                                point: LatLng(
+                                  (p['lat'] as num).toDouble(),
+                                  (p['lng'] as num).toDouble(),
+                                ),
+                                width: 44,
+                                height: 44,
+                                child: IconButton(
+                                  tooltip: (p['category'] ?? 'Community report')
+                                      .toString(),
+                                  onPressed: () => _openReport(p),
+                                  icon: const Icon(
+                                    Icons.location_on,
+                                    color: green,
+                                    size: 36,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  Positioned(
+                    left: 10,
+                    top: 10,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: const [
+                          BoxShadow(color: Color(0x22000000), blurRadius: 8),
+                        ],
+                      ),
+                      child: Text(
+                        '${showReports ? items.length : 0} visible / ${all.length} reports',
+                        style: const TextStyle(
+                          color: ink,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    right: 10,
+                    bottom: 26,
+                    child: Column(
+                      children: [
+                        FloatingActionButton.small(
+                          heroTag: 'mapops_zoom_in',
+                          onPressed: () => mapController.move(
+                            mapController.camera.center,
+                            mapController.camera.zoom + 1,
+                          ),
+                          child: const Icon(Icons.add),
+                        ),
+                        const SizedBox(height: 6),
+                        FloatingActionButton.small(
+                          heroTag: 'mapops_zoom_out',
+                          onPressed: () => mapController.move(
+                            mapController.camera.center,
+                            mapController.camera.zoom - 1,
+                          ),
+                          child: const Icon(Icons.remove),
+                        ),
+                        const SizedBox(height: 6),
+                        FloatingActionButton.small(
+                          heroTag: 'mapops_recenter',
+                          onPressed: me == null
+                              ? _locate
+                              : () => mapController.move(me!, 14),
+                          child: const Icon(Icons.gps_fixed),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (snapshot.connectionState == ConnectionState.waiting)
+                    const Center(
+                      child: CircularProgressIndicator(color: green),
+                    ),
+                  if (snapshot.hasError)
+                    Center(
+                      child: Container(
+                        padding: const EdgeInsets.all(16),
+                        color: Colors.white,
+                        child: const Text(
+                          'Could not load map reports. Use refresh to retry.',
+                        ),
+                      ),
+                    ),
+                  Positioned(
+                    left: 10,
+                    bottom: 8,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.person_pin_circle,
+                            color: Colors.blue,
+                            size: 17,
+                          ),
+                          SizedBox(width: 4),
+                          Text('You', style: TextStyle(fontSize: 10)),
+                          SizedBox(width: 10),
+                          Icon(Icons.location_on, color: green, size: 17),
+                          SizedBox(width: 4),
+                          Text('Reports', style: TextStyle(fontSize: 10)),
+                          SizedBox(width: 8),
+                          Text(
+                            '© OpenStreetMap',
+                            style: TextStyle(
+                              fontSize: 9,
+                              color: Color(0xFF667085),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
