@@ -15,6 +15,7 @@ import 'package:intl/intl.dart';
 import 'api_service.dart';
 import 'chat_crypto.dart';
 import 'realtime_service.dart';
+import 'push_service.dart';
 
 const ink = Color(0xFF172B4D);
 const green = Color(0xFF16845B);
@@ -380,6 +381,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   String locationLabel = 'Detecting your location…';
   int unreadNotifications = 0;
   StreamSubscription<Map<String, dynamic>>? _notificationEvents;
+  StreamSubscription<bool>? _pushEvents;
 
   @override
   void initState() {
@@ -388,6 +390,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     realtime.connect();
     _refreshUnread();
     _notificationEvents = realtime.events.listen((_) => _refreshUnread());
+    _pushEvents = pushService.events.listen((opened) {
+      if (opened && mounted) setState(() => tab = 3);
+      _refreshUnread();
+    });
+    unawaited(pushService.initialize());
     _detectLocation();
   }
 
@@ -395,6 +402,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       realtime.connect();
+      unawaited(pushService.initialize());
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       unawaited(realtime.disconnect());
@@ -405,6 +413,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _notificationEvents?.cancel();
+    _pushEvents?.cancel();
     unawaited(realtime.disconnect());
     super.dispose();
   }
@@ -418,6 +427,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   Future<void> _signOut() async {
     await realtime.disconnect();
+    await pushService.unregister();
     await widget.onSignOut();
   }
 

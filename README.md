@@ -2,14 +2,42 @@
 
 Flutter client for the FixMyIndia civic reporting platform.
 
-## Current MVP
+## Feature packs
 
-- Mobile-number OTP sign-in using the backend auth endpoints.
-- Community issue feed with pull-to-refresh.
-- Issue reporting with gallery photo upload and device location.
-- Anonymous reporting preference.
-- Secure token storage on-device.
-- Account sign-out and privacy/KYC guidance.
+- OTP sign-in and secure on-device session storage.
+- Nearby and Following community feeds, comments and issue support votes.
+- Dedicated map explorer with the user's GPS marker and community report pins.
+- Camera-only issue evidence capture with a visible FixMyIndia GPS/time stamp.
+- Automatic state/city detection, with a manual city switcher for browsing.
+- Anonymous reporting, KYC submission and rejected-KYC appeal workflow.
+- Member profiles, profile editing, followers/following, follow/unfollow and direct-message entry.
+- End-to-end encrypted text conversations, realtime WebSocket events, delivery/read acknowledgements and per-chat mute controls.
+- Notification inbox, unread badge and mark-all-read action.
+- Privacy controls, blocked-account management and sign-out.
+
+Issue photos are captured in-app. The report flow does not offer gallery selection.
+
+## Optional Firebase push notifications
+
+Foreground realtime updates work over the authenticated WebSocket connection.
+Native push notifications use Firebase Cloud Messaging and remain dormant until
+Firebase project identifiers are supplied at build time. Configure these Dart
+compilation defines (do not commit credentials):
+
+```bash
+--dart-define=FIREBASE_API_KEY=... \
+--dart-define=FIREBASE_APP_ID=... \
+--dart-define=FIREBASE_MESSAGING_SENDER_ID=... \
+--dart-define=FIREBASE_PROJECT_ID=... \
+--dart-define=FIREBASE_IOS_BUNDLE_ID=...
+```
+
+The backend also needs its Firebase Admin service-account JSON in the private
+`FCM_SERVICE_ACCOUNT_JSON` environment variable. The app registers its device
+and FCM token with the authenticated `/devices/*` endpoints. Without both the
+mobile Firebase identifiers and backend service-account configuration, the
+app continues to use realtime WebSockets and does not claim background push is
+active.
 
 ## Public backend connection
 
@@ -74,9 +102,11 @@ The APK is written to `build/app/outputs/flutter-apk/app-release.apk`.
 
 - `POST /auth/request-otp`
 - `POST /auth/verify-otp`
-- `GET /posts?sort=recent&limit=20&offset=0`
+- `GET /posts` and authenticated `GET /posts/following`
 - `POST /storage/upload?visibility=public` (multipart field: `file`)
-- `POST /posts`
+- `POST /posts`, `/comments/:postId` and `/votes/:postId`
+- `/users/me`, `/users/kyc`, `/users/kyc/appeal` and `/users/keys/*`
+- `/follow/*`, `/chat/*`, `/notifications/*`, `/devices/*`
 
 Issue publishing requires a KYC-verified account. Public image uploads are
 processed by the backend before publication. The mobile client never publishes
