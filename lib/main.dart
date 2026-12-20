@@ -751,6 +751,7 @@ class _ReportScreenState extends State<ReportScreen> {
   final district = TextEditingController();
   final picker = ImagePicker();
   File? image;
+  Position? capturedPosition;
   bool anonymous = true;
   bool busy = false;
   String? error;
@@ -765,12 +766,28 @@ class _ReportScreenState extends State<ReportScreen> {
   }
 
   Future<void> pickImage() async {
-    final picked = await picker.pickImage(
-      source: ImageSource.gallery,
-      imageQuality: 82,
-      maxWidth: 1800,
-    );
-    if (picked != null) setState(() => image = File(picked.path));
+    setState(() => error = null);
+    try {
+      // Capture the location immediately before opening the camera so the
+      // report's coordinates describe where the evidence was taken.
+      final position = await getPosition();
+      final picked = await picker.pickImage(
+        source: ImageSource.camera,
+        imageQuality: 82,
+        maxWidth: 1800,
+        preferredCameraDevice: CameraDevice.rear,
+      );
+      if (picked != null && mounted) {
+        setState(() {
+          image = File(picked.path);
+          capturedPosition = position;
+        });
+      }
+    } on ApiException catch (e) {
+      if (mounted) setState(() => error = e.message);
+    } catch (e) {
+      if (mounted) setState(() => error = 'Could not capture the photo: $e');
+    }
   }
 
   Future<Position> getPosition() async {
@@ -807,7 +824,7 @@ class _ReportScreenState extends State<ReportScreen> {
       error = null;
     });
     try {
-      final position = await getPosition();
+      final position = capturedPosition!;
       final path = await api.uploadPublicImage(image!);
       await api.createIssue(
         imageUrl: path,
@@ -832,6 +849,7 @@ class _ReportScreenState extends State<ReportScreen> {
       district.clear();
       setState(() {
         image = null;
+        capturedPosition = null;
         anonymous = true;
       });
       widget.onSubmitted();
@@ -885,7 +903,7 @@ class _ReportScreenState extends State<ReportScreen> {
                       Icon(Icons.add_a_photo_outlined, size: 36, color: green),
                       SizedBox(height: 9),
                       Text(
-                        'Add an issue photo',
+                        'Take an issue photo',
                         style: TextStyle(
                           color: ink,
                           fontWeight: FontWeight.w800,
@@ -893,7 +911,7 @@ class _ReportScreenState extends State<ReportScreen> {
                       ),
                       SizedBox(height: 4),
                       Text(
-                        'Choose a clear image from your gallery',
+                        'Camera capture required • GPS location attached',
                         style: TextStyle(
                           color: Color(0xFF98A2B3),
                           fontSize: 12,
@@ -911,7 +929,10 @@ class _ReportScreenState extends State<ReportScreen> {
                         child: CircleAvatar(
                           backgroundColor: Colors.black54,
                           child: IconButton(
-                            onPressed: () => setState(() => image = null),
+                            onPressed: () => setState(() {
+                              image = null;
+                              capturedPosition = null;
+                            }),
                             icon: const Icon(Icons.close, color: Colors.white),
                           ),
                         ),
@@ -920,6 +941,22 @@ class _ReportScreenState extends State<ReportScreen> {
                   ),
           ),
         ),
+        if (image != null && capturedPosition != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Row(
+              children: [
+                const Icon(Icons.location_on_rounded, color: green, size: 17),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    'GPS evidence attached · ${capturedPosition!.latitude.toStringAsFixed(5)}, ${capturedPosition!.longitude.toStringAsFixed(5)}',
+                    style: const TextStyle(color: green, fontSize: 11, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+          ),
         const SizedBox(height: 18),
         Form(
           key: formKey,
