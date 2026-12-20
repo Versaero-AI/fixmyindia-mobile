@@ -480,7 +480,9 @@ class _HomeShellState extends State<HomeShell> {
           locationLabel: locationLabel,
           onChooseCity: _chooseCity,
         ),
+        MapExplorerScreen(stateName: browseState, districtName: browseDistrict),
         ReportScreen(onSubmitted: () => setState(() => tab = 0)),
+        InboxScreen(),
         ProfileScreen(onSignOut: widget.onSignOut),
       ],
     ),
@@ -496,9 +498,19 @@ class _HomeShellState extends State<HomeShell> {
           label: 'Updates',
         ),
         NavigationDestination(
+          icon: Icon(Icons.map_outlined),
+          selectedIcon: Icon(Icons.map),
+          label: 'Map',
+        ),
+        NavigationDestination(
           icon: Icon(Icons.add_a_photo_outlined),
           selectedIcon: Icon(Icons.add_a_photo),
-          label: 'Report',
+          label: 'Create',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.forum_outlined),
+          selectedIcon: Icon(Icons.forum),
+          label: 'Inbox',
         ),
         NavigationDestination(
           icon: Icon(Icons.person_outline),
@@ -679,15 +691,6 @@ class _FeedScreenState extends State<FeedScreen> {
               ),
             ),
           ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-            sliver: SliverToBoxAdapter(
-              child: ReportsMap(
-                stateName: widget.stateName,
-                districtName: widget.districtName,
-              ),
-            ),
-          ),
           const SliverPadding(
             padding: EdgeInsets.fromLTRB(20, 4, 20, 10),
             sliver: SliverToBoxAdapter(
@@ -767,6 +770,398 @@ class _FeedScreenState extends State<FeedScreen> {
           ),
         ],
       ),
+    ),
+  );
+}
+
+class MapExplorerScreen extends StatefulWidget {
+  const MapExplorerScreen({super.key, this.stateName, this.districtName});
+  final String? stateName;
+  final String? districtName;
+  @override
+  State<MapExplorerScreen> createState() => _MapExplorerScreenState();
+}
+
+class _MapExplorerScreenState extends State<MapExplorerScreen> {
+  final mapController = MapController();
+  late Future<List<dynamic>> reports;
+  LatLng? me;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _locate();
+  }
+
+  @override
+  void didUpdateWidget(covariant MapExplorerScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.stateName != widget.stateName ||
+        oldWidget.districtName != widget.districtName)
+      _load();
+  }
+
+  void _load() {
+    reports = api.fetchPosts(
+      state: widget.stateName,
+      district: widget.districtName,
+    );
+  }
+
+  Future<void> _locate() async {
+    try {
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied)
+        permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever)
+        return;
+      final p = await Geolocator.getCurrentPosition();
+      if (!mounted) return;
+      setState(() => me = LatLng(p.latitude, p.longitude));
+      mapController.move(me!, 14);
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Explore the map',
+                  style: TextStyle(
+                    color: ink,
+                    fontSize: 25,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'My location',
+                onPressed: _locate,
+                icon: const Icon(Icons.my_location, color: green),
+              ),
+              IconButton(
+                tooltip: 'Refresh reports',
+                onPressed: () => setState(_load),
+                icon: const Icon(Icons.refresh, color: ink),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: FutureBuilder<List<dynamic>>(
+            future: reports,
+            builder: (context, snapshot) {
+              final items = (snapshot.data ?? [])
+                  .whereType<Map>()
+                  .map((e) => Map<String, dynamic>.from(e))
+                  .where((e) => e['lat'] is num && e['lng'] is num)
+                  .toList();
+              final center =
+                  me ??
+                  (items.isNotEmpty
+                      ? LatLng(
+                          (items.first['lat'] as num).toDouble(),
+                          (items.first['lng'] as num).toDouble(),
+                        )
+                      : const LatLng(20.5937, 78.9629));
+              return Stack(
+                children: [
+                  FlutterMap(
+                    mapController: mapController,
+                    options: MapOptions(
+                      initialCenter: center,
+                      initialZoom: me == null ? 5 : 13,
+                    ),
+                    children: [
+                      TileLayer(
+                        urlTemplate:
+                            'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                        userAgentPackageName: 'in.fixmyindia.fixmyindia_mobile',
+                      ),
+                      MarkerLayer(
+                        markers: [
+                          if (me != null)
+                            Marker(
+                              point: me!,
+                              width: 48,
+                              height: 48,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: Colors.blue.withValues(alpha: .16),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.blue,
+                                    width: 2,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.person_pin_circle,
+                                  color: Colors.blue,
+                                  size: 34,
+                                ),
+                              ),
+                            ),
+                          ...items.map(
+                            (p) => Marker(
+                              point: LatLng(
+                                (p['lat'] as num).toDouble(),
+                                (p['lng'] as num).toDouble(),
+                              ),
+                              width: 42,
+                              height: 42,
+                              child: IconButton(
+                                icon: const Icon(
+                                  Icons.location_on,
+                                  color: green,
+                                  size: 36,
+                                ),
+                                onPressed: () => showModalBottomSheet<void>(
+                                  context: context,
+                                  builder: (context) => SafeArea(
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(20),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            (p['category'] ??
+                                                    'Community report')
+                                                .toString(),
+                                            style: const TextStyle(
+                                              color: ink,
+                                              fontSize: 19,
+                                              fontWeight: FontWeight.w900,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 8),
+                                          Text(
+                                            (p['description'] ?? '').toString(),
+                                          ),
+                                          const SizedBox(height: 8),
+                                          Text(
+                                            '${p['district'] ?? ''}, ${p['state'] ?? ''}',
+                                            style: const TextStyle(
+                                              color: green,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  Positioned(
+                    top: 12,
+                    left: 12,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '${items.length} reports · ${widget.districtName ?? 'India'}',
+                        style: const TextStyle(
+                          color: ink,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (snapshot.hasError)
+                    const Center(
+                      child: Text(
+                        'Could not load map reports',
+                        style: TextStyle(color: ink),
+                      ),
+                    ),
+                  const Positioned(
+                    right: 6,
+                    bottom: 4,
+                    child: Text(
+                      '© OpenStreetMap contributors',
+                      style: TextStyle(
+                        fontSize: 9,
+                        backgroundColor: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class InboxScreen extends StatefulWidget {
+  const InboxScreen({super.key});
+  @override
+  State<InboxScreen> createState() => _InboxScreenState();
+}
+
+class _InboxScreenState extends State<InboxScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController tabs = TabController(length: 2, vsync: this);
+  late Future<dynamic> conversations;
+  late Future<dynamic> notifications;
+  @override
+  void initState() {
+    super.initState();
+    refresh();
+  }
+
+  void refresh() {
+    conversations = api.get('/chat/conversations');
+    notifications = api.get('/notifications?limit=50&offset=0');
+  }
+
+  @override
+  void dispose() {
+    tabs.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: Column(
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Inbox',
+              style: TextStyle(
+                color: ink,
+                fontSize: 26,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ),
+        ),
+        TabBar(
+          controller: tabs,
+          labelColor: green,
+          tabs: const [
+            Tab(text: 'Messages'),
+            Tab(text: 'Notifications'),
+          ],
+        ),
+        Expanded(
+          child: TabBarView(
+            controller: tabs,
+            children: [
+              FutureBuilder<dynamic>(
+                future: conversations,
+                builder: (context, s) {
+                  if (s.connectionState == ConnectionState.waiting)
+                    return const Center(
+                      child: CircularProgressIndicator(color: green),
+                    );
+                  if (s.hasError)
+                    return Center(
+                      child: Text('Messages unavailable: ${s.error}'),
+                    );
+                  final list = s.data is List ? s.data as List : [];
+                  if (list.isEmpty)
+                    return const MessageState(
+                      icon: Icons.forum_outlined,
+                      title: 'Your conversations',
+                      message: 'When you connect with neighbours, your messages will appear here.',
+                    );
+                  return ListView.builder(
+                    itemCount: list.length,
+                    itemBuilder: (context, i) {
+                      final c = list[i] is Map
+                          ? Map<String, dynamic>.from(list[i] as Map)
+                          : <String, dynamic>{};
+                      return ListTile(
+                        leading: const CircleAvatar(child: Icon(Icons.person)),
+                        title: Text(
+                          (c['title'] ??
+                                  c['name'] ??
+                                  c['otherUser']?['displayName'] ??
+                                  'Conversation')
+                              .toString(),
+                        ),
+                        subtitle: Text(
+                          (c['lastMessage']?['content'] ??
+                                  c['lastMessage'] ??
+                                  'Open conversation')
+                              .toString(),
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+              FutureBuilder<dynamic>(
+                future: notifications,
+                builder: (context, s) {
+                  if (s.connectionState == ConnectionState.waiting)
+                    return const Center(
+                      child: CircularProgressIndicator(color: green),
+                    );
+                  if (s.hasError)
+                    return Center(
+                      child: Text('Notifications unavailable: ${s.error}'),
+                    );
+                  final list = s.data is List ? s.data as List : [];
+                  if (list.isEmpty)
+                    return const MessageState(
+                      icon: Icons.notifications_none,
+                      title: 'All caught up',
+                      message: 'Likes, comments, follows and community activity will appear here.',
+                    );
+                  return ListView.builder(
+                    itemCount: list.length,
+                    itemBuilder: (context, i) {
+                      final n = list[i] is Map
+                          ? Map<String, dynamic>.from(list[i] as Map)
+                          : <String, dynamic>{};
+                      return ListTile(
+                        leading: const Icon(
+                          Icons.notifications_active_outlined,
+                          color: green,
+                        ),
+                        title: Text(
+                          (n['title'] ?? n['type'] ?? 'Activity').toString(),
+                        ),
+                        subtitle: Text(
+                          (n['body'] ?? n['message'] ?? 'New activity')
+                              .toString(),
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ],
     ),
   );
 }
@@ -883,7 +1278,18 @@ class _ReportsMapState extends State<ReportsMap> {
                 ),
               ),
             ),
-            const Positioned(right: 4, bottom: 2, child: Text('© OpenStreetMap contributors', style: TextStyle(color: ink, fontSize: 8, backgroundColor: Colors.white))),
+            const Positioned(
+              right: 4,
+              bottom: 2,
+              child: Text(
+                '© OpenStreetMap contributors',
+                style: TextStyle(
+                  color: ink,
+                  fontSize: 8,
+                  backgroundColor: Colors.white,
+                ),
+              ),
+            ),
             if (snapshot.hasError)
               const Positioned(
                 bottom: 8,
@@ -1064,8 +1470,8 @@ class _ReportScreenState extends State<ReportScreen> {
   final formKey = GlobalKey<FormState>();
   final category = TextEditingController();
   final description = TextEditingController();
-  final stateName = TextEditingController();
-  final district = TextEditingController();
+  String capturedState = '';
+  String capturedDistrict = '';
   final picker = ImagePicker();
   File? image;
   Position? capturedPosition;
@@ -1077,8 +1483,6 @@ class _ReportScreenState extends State<ReportScreen> {
   void dispose() {
     category.dispose();
     description.dispose();
-    stateName.dispose();
-    district.dispose();
     super.dispose();
   }
 
@@ -1145,8 +1549,8 @@ class _ReportScreenState extends State<ReportScreen> {
           setState(() {
             image = stamped;
             capturedPosition = position;
-            stateName.text = state;
-            district.text = city;
+            capturedState = state;
+            capturedDistrict = city;
           });
       }
     } on ApiException catch (e) {
@@ -1198,8 +1602,8 @@ class _ReportScreenState extends State<ReportScreen> {
         category: category.text.trim(),
         latitude: position.latitude,
         longitude: position.longitude,
-        state: stateName.text.trim(),
-        district: district.text.trim(),
+        state: capturedState,
+        district: capturedDistrict,
         anonymous: anonymous,
       );
       if (!mounted) return;
@@ -1211,8 +1615,8 @@ class _ReportScreenState extends State<ReportScreen> {
       formKey.currentState!.reset();
       category.clear();
       description.clear();
-      stateName.clear();
-      district.clear();
+      capturedState = '';
+      capturedDistrict = '';
       setState(() {
         image = null;
         capturedPosition = null;
@@ -1355,22 +1759,6 @@ class _ReportScreenState extends State<ReportScreen> {
                     ? 'Add a little more detail.'
                     : null,
               ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: stateName,
-                decoration: const InputDecoration(
-                  labelText: 'State',
-                  hintText: 'e.g. Odisha',
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: district,
-                decoration: const InputDecoration(
-                  labelText: 'District / city',
-                  hintText: 'e.g. Bhubaneswar',
-                ),
-              ),
             ],
           ),
         ),
@@ -1436,97 +1824,267 @@ class _ReportScreenState extends State<ReportScreen> {
   );
 }
 
-class ProfileScreen extends StatelessWidget {
+class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key, required this.onSignOut});
   final Future<void> Function() onSignOut;
-
   @override
-  Widget build(BuildContext context) => SafeArea(
-    child: ListView(
-      padding: const EdgeInsets.all(22),
-      children: [
-        const Text(
-          'Your account',
-          style: TextStyle(
-            color: ink,
-            fontSize: 26,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-        const SizedBox(height: 20),
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: const Row(
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  late Future<List<dynamic>> me;
+  late Future<List<dynamic>> followers;
+  late Future<List<dynamic>> following;
+  @override
+  void initState() {
+    super.initState();
+    refresh();
+  }
+
+  void refresh() {
+    me = api
+        .get('/users/me')
+        .then((v) => v is Map<String, dynamic> ? [v] : <dynamic>[]);
+    followers = api
+        .get('/follow/followers/me?limit=100&offset=0')
+        .then((v) => v is List ? v : <dynamic>[]);
+    following = api
+        .get('/follow/following/me?limit=100&offset=0')
+        .then((v) => v is List ? v : <dynamic>[]);
+  }
+
+  void showPeople(String title, Future<List<dynamic>> future) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(context).height * .7,
+          child: Column(
             children: [
-              BrandMark(size: 50),
-              SizedBox(width: 14),
+              Padding(
+                padding: const EdgeInsets.all(18),
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    color: ink,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'FixMyIndia member',
-                      style: TextStyle(
-                        color: ink,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 16,
-                      ),
-                    ),
-                    SizedBox(height: 4),
-                    Text(
-                      'Your voice can move your neighbourhood forward.',
-                      style: TextStyle(
-                        color: Color(0xFF667085),
-                        fontSize: 12,
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
+                child: FutureBuilder<List<dynamic>>(
+                  future: future,
+                  builder: (context, s) {
+                    if (s.connectionState == ConnectionState.waiting)
+                      return const Center(
+                        child: CircularProgressIndicator(color: green),
+                      );
+                    if (s.hasError)
+                      return Center(child: Text('Could not load $title'));
+                    final rows = s.data ?? [];
+                    if (rows.isEmpty)
+                      return Center(child: Text('No $title yet'));
+                    return ListView.builder(
+                      itemCount: rows.length,
+                      itemBuilder: (context, i) {
+                        final p = rows[i] is Map
+                            ? Map<String, dynamic>.from(rows[i] as Map)
+                            : <String, dynamic>{};
+                        return ListTile(
+                          leading: const CircleAvatar(
+                            child: Icon(Icons.person),
+                          ),
+                          title: Text(
+                            (p['displayName'] ?? 'FixMyIndia member')
+                                .toString(),
+                          ),
+                          subtitle: Text('@${p['username'] ?? ''}'),
+                        );
+                      },
+                    );
+                  },
                 ),
               ),
             ],
           ),
         ),
-        Card(
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: RefreshIndicator(
+      onRefresh: () async {
+        setState(refresh);
+        await Future.wait([me, followers, following]);
+      },
+      child: ListView(
+        padding: const EdgeInsets.all(22),
+        children: [
+          const Text(
+            'Your profile',
+            style: TextStyle(
+              color: ink,
+              fontSize: 26,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          const SizedBox(height: 18),
+          FutureBuilder<List<dynamic>>(
+            future: me,
+            builder: (context, s) {
+              final p = s.data?.isNotEmpty == true && s.data!.first is Map
+                  ? Map<String, dynamic>.from(s.data!.first as Map)
+                  : <String, dynamic>{};
+              return Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  children: [
+                    const CircleAvatar(
+                      radius: 30,
+                      backgroundColor: Color(0xFFDDF2E7),
+                      child: Icon(Icons.person, color: green, size: 32),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            (p['displayName'] ?? 'FixMyIndia member')
+                                .toString(),
+                            style: const TextStyle(
+                              color: ink,
+                              fontWeight: FontWeight.w900,
+                              fontSize: 17,
+                            ),
+                          ),
+                          Text(
+                            '@${p['username'] ?? 'username'}',
+                            style: const TextStyle(color: Color(0xFF667085)),
+                          ),
+                          Text(
+                            (p['bio'] ??
+                                    'Your voice can move your neighbourhood forward.')
+                                .toString(),
+                            style: const TextStyle(
+                              color: Color(0xFF667085),
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _ProfileCount(
+                  label: 'Followers',
+                  future: followers,
+                  onTap: () => showPeople('Followers', followers),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _ProfileCount(
+                  label: 'Following',
+                  future: following,
+                  onTap: () => showPeople('Following', following),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Card(
+            color: Colors.white,
+            child: ListTile(
+              leading: const Icon(Icons.verified_user_outlined, color: green),
+              title: const Text('Identity verification / KYC'),
+              subtitle: const Text('Start verification or check your status.'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context)
+                  .push(MaterialPageRoute(builder: (_) => const KycScreen())),
+            ),
+          ),
+          Card(
+            color: Colors.white,
+            child: ListTile(
+              leading: const Icon(Icons.privacy_tip_outlined, color: green),
+              title: const Text('Privacy and account settings'),
+              subtitle: const Text('Manage your profile and privacy.'),
+            ),
+          ),
+          const SizedBox(height: 18),
+          OutlinedButton.icon(
+            onPressed: widget.onSignOut,
+            icon: const Icon(Icons.logout_rounded),
+            label: const Text('Sign out'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: ink,
+              minimumSize: const Size.fromHeight(52),
+              side: const BorderSide(color: Color(0xFFDCE6DF)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(15),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _ProfileCount extends StatelessWidget {
+  const _ProfileCount({
+    required this.label,
+    required this.future,
+    required this.onTap,
+  });
+  final String label;
+  final Future<List<dynamic>> future;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<dynamic>>(
+    future: future,
+    builder: (context, s) => InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
           color: Colors.white,
-          child: ListTile(
-            leading: const Icon(Icons.verified_user_outlined, color: green),
-            title: const Text('Identity verification / KYC'),
-            subtitle: const Text(
-              'Start verification, check your status or resolve a rejection.',
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          children: [
+            Text(
+              s.hasData ? '${s.data!.length}' : '—',
+              style: const TextStyle(
+                color: ink,
+                fontSize: 22,
+                fontWeight: FontWeight.w900,
+              ),
             ),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () =>
-                Navigator.of(context)
-                    .push(MaterialPageRoute(builder: (_) => const KycScreen())),
-          ),
-        ),
-        const ListTile(
-          leading: Icon(Icons.privacy_tip_outlined, color: green),
-          title: Text('Privacy by design'),
-          subtitle: Text(
-            'Anonymous reports hide your identity and approximate public location.',
-          ),
-        ),
-        const SizedBox(height: 18),
-        OutlinedButton.icon(
-          onPressed: onSignOut,
-          icon: const Icon(Icons.logout_rounded),
-          label: const Text('Sign out'),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: ink,
-            minimumSize: const Size.fromHeight(52),
-            side: const BorderSide(color: Color(0xFFDCE6DF)),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(15),
+            Text(
+              label,
+              style: const TextStyle(color: green, fontWeight: FontWeight.w700),
             ),
-          ),
+          ],
         ),
-      ],
+      ),
     ),
   );
 }
