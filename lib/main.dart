@@ -3250,6 +3250,31 @@ class _ReportScreenState extends State<ReportScreen> {
     );
   }
 
+  Future<void> _completeSubmission() async {
+    await _draftStore.clear();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Report submitted. Thank you for speaking up.'),
+      ),
+    );
+    formKey.currentState!.reset();
+    category.clear();
+    description.clear();
+    capturedState = '';
+    capturedDistrict = '';
+    setState(() {
+      image = null;
+      _uploadedImagePath = null;
+      capturedPosition = null;
+      anonymous = true;
+      _draftAvailable = false;
+      _draftVoiceSubmissionId = null;
+      _clientRequestId = _uuid.v4();
+    });
+    widget.onSubmitted();
+  }
+
   Future<void> submit() async {
     if (!formKey.currentState!.validate()) return;
     if (image == null) {
@@ -3264,6 +3289,13 @@ class _ReportScreenState extends State<ReportScreen> {
     });
     try {
       final position = capturedPosition!;
+      // Resolve an earlier ambiguous attempt before uploading evidence again.
+      // This is especially important after restoring a saved draft on restart.
+      final alreadySubmitted = await api.findIssueSubmission(_clientRequestId);
+      if (alreadySubmitted != null) {
+        await _completeSubmission();
+        return;
+      }
       // Persist the client request ID and report details before any network
       // operation. If the app is killed after the server commits, restoring
       // this draft replays the same idempotency key instead of duplicating it.
@@ -3308,28 +3340,7 @@ class _ReportScreenState extends State<ReportScreen> {
         clientRequestId: _clientRequestId,
         voiceSubmissionId: _draftVoiceSubmissionId,
       );
-      await _draftStore.clear();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Report submitted. Thank you for speaking up.'),
-        ),
-      );
-      formKey.currentState!.reset();
-      category.clear();
-      description.clear();
-      capturedState = '';
-      capturedDistrict = '';
-      setState(() {
-        image = null;
-        _uploadedImagePath = null;
-        capturedPosition = null;
-        anonymous = true;
-        _draftAvailable = false;
-        _draftVoiceSubmissionId = null;
-        _clientRequestId = _uuid.v4();
-      });
-      widget.onSubmitted();
+      await _completeSubmission();
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(

@@ -58,14 +58,15 @@ class _UnauthorizedClient extends http.BaseClient {
 
 class _CaptureIssueClient extends http.BaseClient {
   Map<String, dynamic>? payload;
+  String responseBody = '{"id":"post-1"}';
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    if (request is http.Request) {
+    if (request is http.Request && request.method == 'POST') {
       payload = jsonDecode(request.body) as Map<String, dynamic>;
     }
     return http.StreamedResponse(
-      Stream.value(utf8.encode('{"id":"post-1"}')),
+      Stream.value(utf8.encode(responseBody)),
       200,
       headers: {'content-type': 'application/json'},
     );
@@ -121,6 +122,47 @@ void main() {
         '550e8400-e29b-41d4-a716-446655440000',
       );
       expect(client.payload?['imageUrl'], '/files/report.jpg');
+      client.close();
+    },
+  );
+
+  test(
+    'findIssueSubmission returns null when the server has no committed report',
+    () async {
+      final client = _CaptureIssueClient()..responseBody = '{"found":false}';
+      final service = ApiService(
+        client: client,
+        baseUrl: 'https://api.example.test',
+        tokenReader: () async => 'test-token',
+        tokenClearer: () async {},
+      );
+
+      expect(
+        await service.findIssueSubmission(
+          '550e8400-e29b-41d4-a716-446655440000',
+        ),
+        isNull,
+      );
+      client.close();
+    },
+  );
+
+  test(
+    'findIssueSubmission returns the original report when already committed',
+    () async {
+      final client = _CaptureIssueClient()
+        ..responseBody = '{"found":true,"post":{"id":"post-1"}}';
+      final service = ApiService(
+        client: client,
+        baseUrl: 'https://api.example.test',
+        tokenReader: () async => 'test-token',
+        tokenClearer: () async {},
+      );
+
+      final result = await service.findIssueSubmission(
+        '550e8400-e29b-41d4-a716-446655440000',
+      );
+      expect(result?['id'], 'post-1');
       client.close();
     },
   );

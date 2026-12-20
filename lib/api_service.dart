@@ -443,6 +443,27 @@ class ApiService {
     }
   }
 
+  Future<Map<String, dynamic>?> findIssueSubmission(
+    String clientRequestId,
+  ) async {
+    final result = await get(
+      '/posts/submissions/${Uri.encodeComponent(clientRequestId)}',
+    );
+    if (result is! Map<String, dynamic> || result['found'] is! bool) {
+      throw const ApiException(
+        'The server returned an invalid report submission status.',
+      );
+    }
+    if (result['found'] == false) return null;
+    final post = result['post'];
+    if (post is! Map<String, dynamic>) {
+      throw const ApiException(
+        'The server returned an invalid reconciled report.',
+      );
+    }
+    return post;
+  }
+
   Future<dynamic> createIssue({
     required String imageUrl,
     required String description,
