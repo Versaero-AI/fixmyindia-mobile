@@ -617,20 +617,47 @@ class FeedScreen extends StatefulWidget {
 
 class _FeedScreenState extends State<FeedScreen> {
   late Future<List<dynamic>> posts;
+  bool followingOnly = false;
   @override
   void initState() {
     super.initState();
-    posts = api.fetchPosts(
-      state: widget.stateName,
-      district: widget.districtName,
-    );
+    posts = _fetch();
   }
 
-  Future<void> refresh() async {
+  @override
+  void didUpdateWidget(covariant FeedScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!followingOnly &&
+        (oldWidget.stateName != widget.stateName ||
+            oldWidget.districtName != widget.districtName)) {
+      posts = _fetch();
+    }
+  }
+
+  Future<List<dynamic>> _fetch() => api.fetchPosts(
+    state: widget.stateName,
+    district: widget.districtName,
+    following: followingOnly,
+  );
+
+  Future<void> _setFeed(bool following) async {
+    if (followingOnly == following) return;
     final next = api.fetchPosts(
       state: widget.stateName,
       district: widget.districtName,
+      following: following,
     );
+    setState(() {
+      followingOnly = following;
+      posts = next;
+    });
+    try {
+      await next;
+    } catch (_) {}
+  }
+
+  Future<void> refresh() async {
+    final next = _fetch();
     setState(() => posts = next);
     await next;
   }
@@ -768,12 +795,12 @@ class _FeedScreenState extends State<FeedScreen> {
               ),
             ),
           ),
-          const SliverPadding(
-            padding: EdgeInsets.fromLTRB(20, 4, 20, 10),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
             sliver: SliverToBoxAdapter(
               child: Row(
                 children: [
-                  Expanded(
+                  const Expanded(
                     child: Text(
                       'Community reports',
                       style: TextStyle(
@@ -783,14 +810,22 @@ class _FeedScreenState extends State<FeedScreen> {
                       ),
                     ),
                   ),
-                  Text(
-                    'LATEST',
-                    style: TextStyle(
-                      color: green,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 1.2,
+                  SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    style: SegmentedButton.styleFrom(
+                      textStyle: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 9),
                     ),
+                    segments: const [
+                      ButtonSegment(value: false, label: Text('Nearby')),
+                      ButtonSegment(value: true, label: Text('Following')),
+                    ],
+                    selected: {followingOnly},
+                    onSelectionChanged: (value) => _setFeed(value.first),
                   ),
                 ],
               ),

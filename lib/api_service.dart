@@ -179,7 +179,11 @@ class ApiService {
     return result;
   }
 
-  Future<List<dynamic>> fetchPosts({String? state, String? district}) async {
+  Future<List<dynamic>> fetchPosts({
+    String? state,
+    String? district,
+    bool following = false,
+  }) async {
     final query = <String, String>{
       'sort': 'recent',
       'limit': '50',
@@ -188,7 +192,8 @@ class ApiService {
     if (state != null && state.trim().isNotEmpty) query['state'] = state.trim();
     if (district != null && district.trim().isNotEmpty)
       query['district'] = district.trim();
-    final result = await get('/posts?${Uri(queryParameters: query).query}');
+    final path = following ? '/posts/following' : '/posts';
+    final result = await get('$path?${Uri(queryParameters: query).query}');
     if (result is List) return result;
     throw const ApiException('The issue feed returned an unexpected response.');
   }
