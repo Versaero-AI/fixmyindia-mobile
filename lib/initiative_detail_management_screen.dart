@@ -245,11 +245,135 @@ class _InitiativeDetailManagementScreenState
     }
   }
 
+  Future<Map<String, dynamic>?> _pickPartnerOrganization() async {
+    final search = TextEditingController();
+    var results = <Map<String, dynamic>>[];
+    var loading = true;
+    var started = false;
+    String? error;
+
+    Future<void> runSearch(StateSetter setDialogState) async {
+      setDialogState(() {
+        loading = true;
+        error = null;
+      });
+      try {
+        final query = Uri.encodeQueryComponent(search.text.trim());
+        final result = await api.get(
+          '/initiatives/organizations/directory?limit=30&search=$query',
+        );
+        if (result is! List) {
+          throw const ApiException(
+            'Unexpected organisation directory response.',
+          );
+        }
+        results = result
+            .whereType<Map>()
+            .map((row) => Map<String, dynamic>.from(row))
+            .toList();
+      } catch (exception) {
+        error = exception.toString();
+      } finally {
+        setDialogState(() => loading = false);
+      }
+    }
+
+    try {
+      return await showDialog<Map<String, dynamic>>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) {
+            if (!started) {
+              started = true;
+              Future.microtask(() => runSearch(setDialogState));
+            }
+            return AlertDialog(
+              title: const Text('Choose a verified partner'),
+              content: SizedBox(
+                width: 480,
+                height: 420,
+                child: Column(
+                  children: [
+                    TextField(
+                      controller: search,
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        labelText: 'Search organisation name',
+                        prefixIcon: const Icon(Icons.search),
+                        suffixIcon: IconButton(
+                          onPressed: () => runSearch(setDialogState),
+                          icon: const Icon(Icons.arrow_forward),
+                        ),
+                        border: const OutlineInputBorder(),
+                      ),
+                      onSubmitted: (_) => runSearch(setDialogState),
+                    ),
+                    const SizedBox(height: 12),
+                    Expanded(
+                      child: loading
+                          ? const Center(child: CircularProgressIndicator())
+                          : error != null
+                          ? Center(child: Text(error!))
+                          : results.isEmpty
+                          ? const Center(
+                              child: Text('No verified organisations found.'),
+                            )
+                          : ListView.separated(
+                              itemCount: results.length,
+                              separatorBuilder: (_, _) =>
+                                  const Divider(height: 1),
+                              itemBuilder: (context, index) {
+                                final row = results[index];
+                                final place = [row['district'], row['state']]
+                                    .where(
+                                      (value) =>
+                                          value != null &&
+                                          value.toString().isNotEmpty,
+                                    )
+                                    .join(', ');
+                                return ListTile(
+                                  leading: const CircleAvatar(
+                                    child: Icon(Icons.verified_outlined),
+                                  ),
+                                  title: Text(
+                                    row['name']?.toString() ?? 'Organisation',
+                                  ),
+                                  subtitle: Text(
+                                    place.isEmpty
+                                        ? 'Verified organisation'
+                                        : place,
+                                  ),
+                                  trailing: const Icon(Icons.chevron_right),
+                                  onTap: () =>
+                                      Navigator.pop(dialogContext, row),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+    } finally {
+      search.dispose();
+    }
+  }
+
   Future<void> _createContribution() async {
     final formKey = GlobalKey<FormState>();
     final name = TextEditingController();
     final description = TextEditingController();
     final partnerId = TextEditingController();
+    var selectedPartnerName = '';
     var type = 'organization';
     var role = 'supported_by';
     try {
@@ -328,18 +452,47 @@ class _InitiativeDetailManagementScreenState
                         onChanged: (v) =>
                             setDialogState(() => role = v ?? role),
                       ),
-                      if (type == 'organization')
+                      if (type == 'organization') ...[
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              final selected = await _pickPartnerOrganization();
+                              if (selected == null || !context.mounted) return;
+                              setDialogState(() {
+                                partnerId.text = selected['id'].toString();
+                                name.text = selected['name'].toString();
+                                selectedPartnerName = selected['name']
+                                    .toString();
+                              });
+                            },
+                            icon: const Icon(Icons.search),
+                            label: const Text('Find verified organisation'),
+                          ),
+                        ),
+                        if (selectedPartnerName.isNotEmpty)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              'Selected: $selectedPartnerName',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
                         TextFormField(
                           controller: partnerId,
                           maxLength: 64,
                           decoration: const InputDecoration(
                             labelText: 'Partner organisation ID',
+                            helperText: 'Choose a verified organisation above or paste its ID.',
                           ),
                           validator: (v) =>
                               type == 'organization' && (v ?? '').trim().isEmpty
-                              ? 'Partner organisation ID is required.'
+                              ? 'Partner organisation is required.'
                               : null,
                         ),
+                      ],
                       TextFormField(
                         controller: description,
                         maxLength: 1200,
