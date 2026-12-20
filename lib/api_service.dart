@@ -122,10 +122,53 @@ class ApiService {
     return result;
   }
 
-  Future<List<dynamic>> fetchPosts() async {
-    final result = await get('/posts?sort=recent&limit=20&offset=0');
+  Future<List<dynamic>> fetchPosts({String? state, String? district}) async {
+    final query = <String, String>{
+      'sort': 'recent',
+      'limit': '50',
+      'offset': '0',
+    };
+    if (state != null && state.trim().isNotEmpty) query['state'] = state.trim();
+    if (district != null && district.trim().isNotEmpty)
+      query['district'] = district.trim();
+    final result = await get('/posts?${Uri(queryParameters: query).query}');
     if (result is List) return result;
     throw const ApiException('The issue feed returned an unexpected response.');
+  }
+
+  Future<Map<String, dynamic>?> fetchKyc() async {
+    try {
+      final result = await get('/users/kyc');
+      return result is Map<String, dynamic> ? result : null;
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
+  Future<Map<String, dynamic>> submitKyc({
+    required String docType,
+    required String docNumber,
+    required String fullName,
+    required File document,
+  }) async {
+    final request = http.MultipartRequest('POST', _uri('/users/kyc'));
+    request.headers.addAll(await _headers(json: false));
+    request.fields.addAll({
+      'docType': docType,
+      'docNumber': docNumber,
+      'fullName': fullName,
+    });
+    request.files.add(await http.MultipartFile.fromPath('file', document.path));
+    try {
+      final response = await http.Response.fromStream(await request.send());
+      final body = _decode(response);
+      if (body is! Map<String, dynamic>)
+        throw const ApiException('Invalid KYC response.');
+      return body;
+    } on SocketException {
+      throw const ApiException('Could not submit KYC. Check your connection.');
+    }
   }
 
   Future<String> uploadPublicImage(File image) async {

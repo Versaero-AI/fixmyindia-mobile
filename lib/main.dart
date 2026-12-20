@@ -3,8 +3,12 @@ import 'dart:io';
 // ignore_for_file: deprecated_member_use
 
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:image/image.dart' as img;
 import 'package:intl/intl.dart';
 
 import 'api_service.dart';
@@ -368,13 +372,114 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int tab = 0;
+  String? browseState;
+  String? browseDistrict;
+  String locationLabel = 'Detecting your location…';
+
+  @override
+  void initState() {
+    super.initState();
+    _detectLocation();
+  }
+
+  Future<void> _detectLocation() async {
+    try {
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied)
+        permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        if (mounted) setState(() => locationLabel = 'Choose your city');
+        return;
+      }
+      final p = await Geolocator.getCurrentPosition();
+      final marks = await Geocoding().placemarkFromCoordinates(
+        p.latitude,
+        p.longitude,
+      );
+      final place = marks.isNotEmpty ? marks.first : null;
+      final city = place?.locality?.trim().isNotEmpty == true
+          ? place!.locality!.trim()
+          : (place?.subAdministrativeArea ?? 'Your area');
+      final state = place?.administrativeArea ?? '';
+      if (!mounted) return;
+      setState(() {
+        locationLabel = [
+          city,
+          state,
+        ].whereType<String>().where((v) => v.isNotEmpty).join(', ');
+        browseDistrict ??= city;
+        browseState ??= state;
+      });
+    } catch (_) {
+      if (mounted) setState(() => locationLabel = 'Choose your city');
+    }
+  }
+
+  Future<void> _chooseCity() async {
+    final stateController = TextEditingController(text: browseState ?? '');
+    final cityController = TextEditingController(text: browseDistrict ?? '');
+    final selected = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Explore another city'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: cityController,
+              decoration: const InputDecoration(labelText: 'City / district'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: stateController,
+              decoration: const InputDecoration(labelText: 'State'),
+            ),
+            TextButton.icon(
+              onPressed: () {
+                Navigator.pop(context, false);
+                _detectLocation();
+              },
+              icon: const Icon(Icons.my_location),
+              label: const Text('Use my current location'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Apply'),
+          ),
+        ],
+      ),
+    );
+    if (selected == true &&
+        cityController.text.trim().isNotEmpty &&
+        stateController.text.trim().isNotEmpty &&
+        mounted) {
+      setState(() {
+        browseDistrict = cityController.text.trim();
+        browseState = stateController.text.trim();
+        locationLabel = '${browseDistrict!}, ${browseState!}';
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     body: IndexedStack(
       index: tab,
       children: [
-        const FeedScreen(),
+        FeedScreen(
+          stateName: browseState,
+          districtName: browseDistrict,
+          locationLabel: locationLabel,
+          onChooseCity: _chooseCity,
+        ),
         ReportScreen(onSubmitted: () => setState(() => tab = 0)),
         ProfileScreen(onSignOut: widget.onSignOut),
       ],
@@ -406,7 +511,17 @@ class _HomeShellState extends State<HomeShell> {
 }
 
 class FeedScreen extends StatefulWidget {
-  const FeedScreen({super.key});
+  const FeedScreen({
+    super.key,
+    required this.stateName,
+    required this.districtName,
+    required this.locationLabel,
+    required this.onChooseCity,
+  });
+  final String? stateName;
+  final String? districtName;
+  final String locationLabel;
+  final VoidCallback onChooseCity;
   @override
   State<FeedScreen> createState() => _FeedScreenState();
 }
@@ -416,11 +531,17 @@ class _FeedScreenState extends State<FeedScreen> {
   @override
   void initState() {
     super.initState();
-    posts = api.fetchPosts();
+    posts = api.fetchPosts(
+      state: widget.stateName,
+      district: widget.districtName,
+    );
   }
 
   Future<void> refresh() async {
-    final next = api.fetchPosts();
+    final next = api.fetchPosts(
+      state: widget.stateName,
+      district: widget.districtName,
+    );
     setState(() => posts = next);
     await next;
   }
@@ -470,6 +591,64 @@ class _FeedScreenState extends State<FeedScreen> {
             ),
           ),
           SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            sliver: SliverToBoxAdapter(
+              child: InkWell(
+                onTap: widget.onChooseCity,
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 11,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFE1E9E3)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.location_on_rounded, color: green),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'SHOWING REPORTS IN',
+                              style: TextStyle(
+                                fontSize: 9,
+                                color: Color(0xFF7A8790),
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1,
+                              ),
+                            ),
+                            Text(
+                              widget.locationLabel,
+                              style: const TextStyle(
+                                color: ink,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Text(
+                        'CHANGE',
+                        style: TextStyle(
+                          color: green,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 10,
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right, color: green),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          SliverPadding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
             sliver: SliverToBoxAdapter(
               child: Container(
@@ -497,6 +676,15 @@ class _FeedScreenState extends State<FeedScreen> {
                     ),
                   ],
                 ),
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+            sliver: SliverToBoxAdapter(
+              child: ReportsMap(
+                stateName: widget.stateName,
+                districtName: widget.districtName,
               ),
             ),
           ),
@@ -580,6 +768,135 @@ class _FeedScreenState extends State<FeedScreen> {
         ],
       ),
     ),
+  );
+}
+
+class ReportsMap extends StatefulWidget {
+  const ReportsMap({super.key, this.stateName, this.districtName});
+  final String? stateName;
+  final String? districtName;
+  @override
+  State<ReportsMap> createState() => _ReportsMapState();
+}
+
+class _ReportsMapState extends State<ReportsMap> {
+  late Future<List<dynamic>> _reports;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant ReportsMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.stateName != widget.stateName ||
+        oldWidget.districtName != widget.districtName)
+      _load();
+  }
+
+  void _load() {
+    _reports = api.fetchPosts(
+      state: widget.stateName,
+      district: widget.districtName,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<dynamic>>(
+    future: _reports,
+    builder: (context, snapshot) {
+      final points = (snapshot.data ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .where((e) => e['lat'] is num && e['lng'] is num)
+          .toList();
+      final center = points.isNotEmpty
+          ? LatLng(
+              (points.first['lat'] as num).toDouble(),
+              (points.first['lng'] as num).toDouble(),
+            )
+          : const LatLng(18.5204, 73.8567);
+      return Container(
+        height: 230,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: const Color(0xFFE1E9E3)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          children: [
+            FlutterMap(
+              options: MapOptions(
+                initialCenter: center,
+                initialZoom: points.isEmpty ? 10 : 12,
+              ),
+              children: [
+                TileLayer(
+                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  userAgentPackageName: 'in.fixmyindia.fixmyindia_mobile',
+                ),
+                MarkerLayer(
+                  markers: points
+                      .map(
+                        (p) => Marker(
+                          point: LatLng(
+                            (p['lat'] as num).toDouble(),
+                            (p['lng'] as num).toDouble(),
+                          ),
+                          width: 38,
+                          height: 38,
+                          child: const Icon(
+                            Icons.location_on,
+                            color: green,
+                            size: 34,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                ),
+              ],
+            ),
+            Positioned(
+              left: 12,
+              top: 12,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: const [
+                    BoxShadow(color: Color(0x22000000), blurRadius: 8),
+                  ],
+                ),
+                child: Text(
+                  '${points.length} community locations',
+                  style: const TextStyle(
+                    color: ink,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 11,
+                  ),
+                ),
+              ),
+            ),
+            const Positioned(right: 4, bottom: 2, child: Text('© OpenStreetMap contributors', style: TextStyle(color: ink, fontSize: 8, backgroundColor: Colors.white))),
+            if (snapshot.hasError)
+              const Positioned(
+                bottom: 8,
+                left: 10,
+                child: Text(
+                  'Map reports unavailable',
+                  style: TextStyle(color: ink, fontSize: 11),
+                ),
+              ),
+          ],
+        ),
+      );
+    },
   );
 }
 
@@ -778,10 +1095,59 @@ class _ReportScreenState extends State<ReportScreen> {
         preferredCameraDevice: CameraDevice.rear,
       );
       if (picked != null && mounted) {
-        setState(() {
-          image = File(picked.path);
-          capturedPosition = position;
-        });
+        final marks = await Geocoding().placemarkFromCoordinates(
+          position.latitude,
+          position.longitude,
+        );
+        final place = marks.isNotEmpty ? marks.first : null;
+        final city =
+            place?.locality ??
+            place?.subAdministrativeArea ??
+            'Unknown location';
+        final state = place?.administrativeArea ?? '';
+        final bytes = await File(picked.path).readAsBytes();
+        final decoded = img.decodeImage(bytes);
+        if (decoded == null)
+          throw const ApiException(
+            'Could not process the captured photo. Please retake it.',
+          );
+        final line1 = 'FIXMYINDIA  •  $city, $state';
+        final line2 =
+            '${position.latitude.toStringAsFixed(5)}, ${position.longitude.toStringAsFixed(5)}  •  ${DateFormat('dd MMM yyyy, HH:mm').format(DateTime.now())}';
+        final y = decoded.height - 76;
+        img.fillRect(
+          decoded,
+          x1: 0,
+          y1: y,
+          x2: decoded.width - 1,
+          y2: decoded.height - 1,
+          color: img.ColorRgba8(0, 0, 0, 190),
+        );
+        img.drawString(
+          decoded,
+          line1,
+          font: img.arial24,
+          x: 18,
+          y: y + 8,
+          color: img.ColorRgb8(255, 255, 255),
+        );
+        img.drawString(
+          decoded,
+          line2,
+          font: img.arial24,
+          x: 18,
+          y: y + 42,
+          color: img.ColorRgb8(255, 255, 255),
+        );
+        final stamped = File(picked.path)
+          ..writeAsBytesSync(img.encodeJpg(decoded, quality: 90));
+        if (mounted)
+          setState(() {
+            image = stamped;
+            capturedPosition = position;
+            stateName.text = state;
+            district.text = city;
+          });
       }
     } on ApiException catch (e) {
       if (mounted) setState(() => error = e.message);
@@ -951,7 +1317,11 @@ class _ReportScreenState extends State<ReportScreen> {
                 Expanded(
                   child: Text(
                     'GPS evidence attached · ${capturedPosition!.latitude.toStringAsFixed(5)}, ${capturedPosition!.longitude.toStringAsFixed(5)}',
-                    style: const TextStyle(color: green, fontSize: 11, fontWeight: FontWeight.w600),
+                    style: const TextStyle(
+                      color: green,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ],
@@ -1025,6 +1395,16 @@ class _ReportScreenState extends State<ReportScreen> {
             child: Text(
               error!,
               style: const TextStyle(color: Colors.red, fontSize: 13),
+            ),
+          ),
+        if (error != null && error!.toLowerCase().contains('kyc'))
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => Navigator.of(context)
+                  .push(MaterialPageRoute(builder: (_) => const KycScreen())),
+              icon: const Icon(Icons.verified_user_outlined),
+              label: const Text('Complete identity verification'),
             ),
           ),
         ElevatedButton.icon(
@@ -1111,11 +1491,18 @@ class ProfileScreen extends StatelessWidget {
             ],
           ),
         ),
-        const ListTile(
-          leading: Icon(Icons.verified_user_outlined, color: green),
-          title: Text('Identity verification'),
-          subtitle: Text(
-            'Verified accounts can publish reports and interact with the community.',
+        Card(
+          color: Colors.white,
+          child: ListTile(
+            leading: const Icon(Icons.verified_user_outlined, color: green),
+            title: const Text('Identity verification / KYC'),
+            subtitle: const Text(
+              'Start verification, check your status or resolve a rejection.',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () =>
+                Navigator.of(context)
+                    .push(MaterialPageRoute(builder: (_) => const KycScreen())),
           ),
         ),
         const ListTile(
@@ -1141,6 +1528,233 @@ class ProfileScreen extends StatelessWidget {
         ),
       ],
     ),
+  );
+}
+
+class KycScreen extends StatefulWidget {
+  const KycScreen({super.key});
+  @override
+  State<KycScreen> createState() => _KycScreenState();
+}
+
+class _KycScreenState extends State<KycScreen> {
+  final name = TextEditingController();
+  final number = TextEditingController();
+  final picker = ImagePicker();
+  String docType = 'aadhaar';
+  File? document;
+  Map<String, dynamic>? status;
+  bool loading = true;
+  bool submitting = false;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final value = await api.fetchKyc();
+      if (mounted)
+        setState(() {
+          status = value;
+          loading = false;
+          if (value != null) name.text = (value['fullName'] ?? '').toString();
+        });
+    } catch (e) {
+      if (mounted)
+        setState(() {
+          error = e.toString();
+          loading = false;
+        });
+    }
+  }
+
+  Future<void> _captureDocument() async {
+    final photo = await picker.pickImage(
+      source: ImageSource.camera,
+      imageQuality: 88,
+      maxWidth: 2000,
+    );
+    if (photo != null && mounted) setState(() => document = File(photo.path));
+  }
+
+  Future<void> _submit() async {
+    if (document == null ||
+        name.text.trim().isEmpty ||
+        number.text.trim().isEmpty) {
+      setState(
+        () => error = 'Enter your name and document number, then photograph your document.',
+      );
+      return;
+    }
+    setState(() {
+      submitting = true;
+      error = null;
+    });
+    try {
+      final result = await api.submitKyc(
+        docType: docType,
+        docNumber: number.text.trim(),
+        fullName: name.text.trim(),
+        document: document!,
+      );
+      if (mounted)
+        setState(() {
+          status = result;
+          submitting = false;
+        });
+    } catch (e) {
+      if (mounted)
+        setState(() {
+          error = e.toString();
+          submitting = false;
+        });
+    }
+  }
+
+  @override
+  void dispose() {
+    name.dispose();
+    number.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Identity verification')),
+    body: loading
+        ? const Center(child: CircularProgressIndicator(color: green))
+        : ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'KYC status: ${(status?['status'] ?? 'not_started').toString().toUpperCase()}',
+                      style: const TextStyle(
+                        color: ink,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 17,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      status == null
+                          ? 'Verify your identity to publish reports and participate in community actions.'
+                          : 'Document: ${(status?['docType'] ?? '').toString().toUpperCase()} · ${(status?['maskedDocNumber'] ?? '').toString()}',
+                      style: const TextStyle(
+                        color: Color(0xFF667085),
+                        height: 1.4,
+                      ),
+                    ),
+                    if (status?['rejectionReason'] != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Reason: ${status!['rejectionReason']}',
+                          style: const TextStyle(color: Colors.red),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                'Verify with an identity document',
+                style: TextStyle(
+                  color: ink,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 18,
+                ),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: docType,
+                decoration: const InputDecoration(labelText: 'Document type'),
+                items: const [
+                  DropdownMenuItem(value: 'aadhaar', child: Text('Aadhaar')),
+                  DropdownMenuItem(value: 'pan', child: Text('PAN card')),
+                  DropdownMenuItem(value: 'dl', child: Text('Driving licence')),
+                  DropdownMenuItem(value: 'voter', child: Text('Voter ID')),
+                  DropdownMenuItem(value: 'passport', child: Text('Passport')),
+                ],
+                onChanged: (v) => setState(() => docType = v ?? 'aadhaar'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: name,
+                decoration: const InputDecoration(
+                  labelText: 'Full name as on document',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: number,
+                decoration: InputDecoration(
+                  labelText: docType == 'aadhaar'
+                      ? 'Aadhaar number'
+                      : 'Document number',
+                ),
+                keyboardType: docType == 'aadhaar'
+                    ? TextInputType.number
+                    : TextInputType.text,
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _captureDocument,
+                icon: const Icon(Icons.camera_alt),
+                label: Text(
+                  document == null
+                      ? 'Photograph identity document'
+                      : 'Retake document photo',
+                ),
+              ),
+              if (document != null)
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Document photo captured. It will be sent securely for verification.',
+                    style: TextStyle(color: green, fontSize: 12),
+                  ),
+                ),
+              if (error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    error!,
+                    style: const TextStyle(color: Colors.red),
+                  ),
+                ),
+              const SizedBox(height: 18),
+              ElevatedButton(
+                onPressed: submitting ? null : _submit,
+                child: Text(
+                  submitting
+                      ? 'Submitting securely…'
+                      : 'Submit for verification',
+                ),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'Your identity document is submitted to the configured verification provider. Never share your OTP with anyone.',
+                style: TextStyle(
+                  color: Color(0xFF667085),
+                  fontSize: 11,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
   );
 }
 
