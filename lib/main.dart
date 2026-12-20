@@ -14,6 +14,7 @@ import 'package:image/image.dart' as img;
 import 'package:intl/intl.dart';
 
 import 'api_service.dart';
+import 'feed_cache.dart';
 import 'chat_crypto.dart';
 import 'realtime_service.dart';
 import 'push_service.dart';
@@ -698,7 +699,9 @@ class FeedScreen extends StatefulWidget {
 
 class _FeedScreenState extends State<FeedScreen> {
   late Future<List<dynamic>> posts;
+  final FeedCache _feedCache = FeedCache();
   bool followingOnly = false;
+  bool _showingCachedFeed = false;
   @override
   void initState() {
     super.initState();
@@ -715,19 +718,44 @@ class _FeedScreenState extends State<FeedScreen> {
     }
   }
 
-  Future<List<dynamic>> _fetch() => api.fetchPosts(
-    state: widget.stateName,
-    district: widget.districtName,
-    following: followingOnly,
-  );
+  Future<List<dynamic>> _fetch({bool? following}) async {
+    final useFollowing = following ?? followingOnly;
+    if (useFollowing) {
+      if (mounted) setState(() => _showingCachedFeed = false);
+      return api.fetchPosts(
+        state: widget.stateName,
+        district: widget.districtName,
+        following: true,
+      );
+    }
+    try {
+      final rows = await api.fetchPosts(
+        state: widget.stateName,
+        district: widget.districtName,
+      );
+      await _feedCache.save(
+        rows,
+        state: widget.stateName,
+        district: widget.districtName,
+      );
+      if (mounted) setState(() => _showingCachedFeed = false);
+      return rows;
+    } catch (_) {
+      final cached = await _feedCache.load(
+        state: widget.stateName,
+        district: widget.districtName,
+      );
+      if (cached != null && cached.isNotEmpty) {
+        if (mounted) setState(() => _showingCachedFeed = true);
+        return cached;
+      }
+      rethrow;
+    }
+  }
 
   Future<void> _setFeed(bool following) async {
     if (followingOnly == following) return;
-    final next = api.fetchPosts(
-      state: widget.stateName,
-      district: widget.districtName,
-      following: following,
-    );
+    final next = _fetch(following: following);
     setState(() {
       followingOnly = following;
       posts = next;
@@ -951,12 +979,51 @@ class _FeedScreenState extends State<FeedScreen> {
                   );
                 }
                 return SliverList.builder(
-                  itemCount: items.length,
-                  itemBuilder: (context, index) => items[index] is Map
-                      ? IssueCard(
-                          post: Map<String, dynamic>.from(items[index] as Map),
-                        )
-                      : const SizedBox.shrink(),
+                  itemCount: items.length + (_showingCachedFeed ? 1 : 0),
+                  itemBuilder: (context, index) {
+                    if (_showingCachedFeed && index == 0) {
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 11,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFF4D8),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFE7C56B)),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(
+                              Icons.cloud_off_outlined,
+                              size: 18,
+                              color: Color(0xFF805B12),
+                            ),
+                            SizedBox(width: 9),
+                            Expanded(
+                              child: Text(
+                                'Offline view: showing your last saved nearby reports. Pull down to retry.',
+                                style: TextStyle(
+                                  color: Color(0xFF805B12),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
+                    final itemIndex = index - (_showingCachedFeed ? 1 : 0);
+                    return items[itemIndex] is Map
+                        ? IssueCard(
+                            post: Map<String, dynamic>.from(
+                              items[itemIndex] as Map,
+                            ),
+                          )
+                        : const SizedBox.shrink();
+                  },
                 );
               },
             ),
