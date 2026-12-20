@@ -14,10 +14,16 @@ class RealtimeService {
     Future<String> Function()? ticketProvider,
     WebSocketChannel Function(Uri)? channelConnector,
     String? baseUrl,
-  }) : _ticketProvider = ticketProvider ?? api.requestWebSocketTicket,
+    Future<String?> Function()? cursorReader,
+    Future<void> Function(String)? cursorWriter,
+  }) : _cursorReader = cursorReader ?? api.readRealtimeCursor,
+       _cursorWriter = cursorWriter ?? api.saveRealtimeCursor,
+       _ticketProvider = ticketProvider ?? api.requestWebSocketTicket,
        _channelConnector = channelConnector ?? WebSocketChannel.connect,
        _baseUrl = baseUrl ?? ApiService.baseUrl;
 
+  final Future<String?> Function() _cursorReader;
+  final Future<void> Function(String) _cursorWriter;
   final Future<String> Function() _ticketProvider;
   final WebSocketChannel Function(Uri) _channelConnector;
   final String _baseUrl;
@@ -31,11 +37,14 @@ class RealtimeService {
   bool _disposed = false;
   int _retryAttempt = 0;
   String? _lastEventId;
+  bool _cursorLoaded = false;
+  Future<void> _cursorWriteChain = Future<void>.value();
   final Map<String, bool> _pendingAcknowledgements = {};
 
   Stream<Map<String, dynamic>> get events => _events.stream;
   bool get isConnected => _channel != null;
   int get pendingAcknowledgementCount => _pendingAcknowledgements.length;
+  String? get lastEventId => _lastEventId;
 
   void acknowledge(String messageId, {bool read = false}) {
     if (messageId.isEmpty || _disposed) return;
@@ -77,6 +86,14 @@ class RealtimeService {
     if (!_wanted || _disposed || _connecting || _channel != null) return;
     _connecting = true;
     try {
+      if (!_cursorLoaded) {
+        final savedCursor = await _cursorReader();
+        if (!_wanted || _disposed) return;
+        if (savedCursor != null && savedCursor.isNotEmpty) {
+          _lastEventId = savedCursor;
+        }
+        _cursorLoaded = true;
+      }
       final ticket = await _ticketProvider();
       // A sign-out/background transition may happen while the HTTPS ticket
       // request is pending. Never open a socket after the caller withdrew it.
@@ -152,7 +169,14 @@ class RealtimeService {
           event['type'] == 'ack:ok')
         return;
       final id = event['eventId'];
-      if (id is String && id.isNotEmpty) _lastEventId = id;
+      if (id is String && id.isNotEmpty) {
+        _lastEventId = id;
+        // Serialize writes so a slower earlier secure-storage operation cannot
+        // overwrite a newer replay cursor.
+        _cursorWriteChain = _cursorWriteChain
+            .then((_) => _cursorWriter(id))
+            .catchError((Object _) {});
+      }
       _events.add(event);
     } catch (_) {
       // Ignore malformed frames without taking down the authenticated socket.

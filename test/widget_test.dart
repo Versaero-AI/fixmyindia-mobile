@@ -36,6 +36,7 @@ void main() {
       var socketAttempts = 0;
       final service = RealtimeService(
         ApiService(baseUrl: 'https://api.example.com'),
+        cursorReader: () async => null,
         ticketProvider: () => ticket.future,
         channelConnector: (_) {
           socketAttempts++;
@@ -54,9 +55,40 @@ void main() {
     },
   );
 
+  test(
+    'restores the saved realtime cursor before requesting a socket',
+    () async {
+      var cursorReads = 0;
+      var ticketRequests = 0;
+      final service = RealtimeService(
+        ApiService(baseUrl: 'https://api.example.com'),
+        cursorReader: () async {
+          cursorReads++;
+          return '1734690000000-4';
+        },
+        cursorWriter: (_) async {},
+        ticketProvider: () async {
+          ticketRequests++;
+          return 'ticket';
+        },
+        channelConnector: (_) => throw StateError('offline'),
+      );
+
+      service.connect();
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(cursorReads, 1);
+      expect(ticketRequests, 1);
+      expect(service.lastEventId, '1734690000000-4');
+      await service.dispose();
+    },
+  );
+
   test('queues and upgrades receipts until realtime is connected', () async {
     final service = RealtimeService(
       ApiService(baseUrl: 'https://api.example.com'),
+      cursorReader: () async => null,
       ticketProvider: () => Completer<String>().future,
     );
 
@@ -75,6 +107,7 @@ void main() {
       var ticketRequests = 0;
       final service = RealtimeService(
         ApiService(baseUrl: 'https://api.example.com'),
+        cursorReader: () async => null,
         ticketProvider: () {
           ticketRequests++;
           return ticketRequests == 1

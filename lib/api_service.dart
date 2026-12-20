@@ -24,6 +24,7 @@ class ApiService {
        _baseUrl = baseUrl ?? ApiService.baseUrl;
   static const String baseUrl = String.fromEnvironment('API_BASE_URL');
   static const String _tokenKey = 'fixmyindia_access_token';
+  static const String _realtimeCursorKey = 'fixmyindia_realtime_cursor';
   final http.Client _client;
   final Future<String?> Function() _tokenReader;
   final String _baseUrl;
@@ -42,9 +43,25 @@ class ApiService {
 
   bool get isConfigured => isSecureApiBaseUrl(_baseUrl);
   Future<String?> readToken() => _tokenReader();
-  Future<void> saveToken(String token) =>
-      _secureStorage.write(key: _tokenKey, value: token);
-  Future<void> logout() => _secureStorage.delete(key: _tokenKey);
+  Future<void> saveToken(String token) async {
+    // A newly authenticated account must never inherit another account's
+    // replay position.
+    await _secureStorage.delete(key: _realtimeCursorKey);
+    await _secureStorage.write(key: _tokenKey, value: token);
+  }
+
+  Future<String?> readRealtimeCursor() =>
+      _secureStorage.read(key: _realtimeCursorKey);
+
+  Future<void> saveRealtimeCursor(String eventId) async {
+    if (eventId.isEmpty) return;
+    await _secureStorage.write(key: _realtimeCursorKey, value: eventId);
+  }
+
+  Future<void> logout() async {
+    await _secureStorage.delete(key: _tokenKey);
+    await _secureStorage.delete(key: _realtimeCursorKey);
+  }
 
   Uri _uri(String path) {
     if (!isConfigured)
