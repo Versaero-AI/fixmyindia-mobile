@@ -24,7 +24,7 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 2, vsync: this);
+    _tabs = TabController(length: 5, vsync: this);
     _loadUsers();
     _loadOrganizations();
   }
@@ -569,7 +569,57 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen>
             ),
           ],
         ),
+        _AdminQueuePage(path: '/admin/kyc/appeals?status=pending&limit=50&offset=0', title: 'KYC appeals', kind: 'kyc'),
+        _AdminQueuePage(path: '/admin/audit-log?limit=100&offset=0', title: 'Privileged audit log', kind: 'audit'),
+        _AdminQueuePage(path: '/admin/notification-outbox/dead?limit=100&offset=0', title: 'Dead notification jobs', kind: 'dead'),
       ],
     ),
   );
+}
+
+class _AdminQueuePage extends StatefulWidget {
+  final String path, title, kind;
+  const _AdminQueuePage({required this.path, required this.title, required this.kind});
+  @override State<_AdminQueuePage> createState() => _AdminQueuePageState();
+}
+class _AdminQueuePageState extends State<_AdminQueuePage> {
+  late Future<List<Map<String, dynamic>>> future;
+  final Set<String> busy = {};
+  @override void initState() { super.initState(); load(); }
+  void load() { future = api.get(widget.path).then((v) { final rows = v is List ? v : (v is Map && v['items'] is List ? v['items'] as List : null); if (rows == null) throw const ApiException('Unexpected admin response.'); return rows.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList(); }); }
+  Future<void> refresh() async { setState(load); await future; }
+  Future<void> act(Map<String, dynamic> row, String action) async {
+    final id = row['id']?.toString() ?? '';
+    if (id.isEmpty) return;
+    setState(() => busy.add(id));
+    try {
+      if (widget.kind == 'kyc') {
+        await api.post('/admin/kyc/appeals/$id/review', {'decision': action, 'note': null});
+      } else if (widget.kind == 'dead') {
+        await api.post('/admin/notification-outbox/$id/retry', {});
+      }
+      if (mounted) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(widget.kind == 'dead' ? 'Notification queued for retry.' : 'Appeal reviewed.'))); setState(load); }
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString()))); }
+    finally { if (mounted) setState(() => busy.remove(id)); }
+  }
+  @override Widget build(BuildContext context) => FutureBuilder<List<Map<String, dynamic>>>(future: future, builder: (context, snap) {
+    if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+    if (snap.hasError) return Center(child: TextButton(onPressed: refresh, child: Text('Could not load ${widget.title}. Retry')));
+    final rows = snap.data ?? [];
+    if (rows.isEmpty) return Center(child: Text('No ${widget.title.toLowerCase()} found.'));
+    return RefreshIndicator(onRefresh: refresh, child: ListView.builder(itemCount: rows.length, itemBuilder: (context, i) {
+      final row = rows[i];
+      final user = row['user'] is Map ? Map<String, dynamic>.from(row['user']) : <String, dynamic>{};
+      final kyc = row['kyc'] is Map ? Map<String, dynamic>.from(row['kyc']) : <String, dynamic>{};
+      final actor = row['moderator'] is Map ? Map<String, dynamic>.from(row['moderator']) : <String, dynamic>{};
+      final title = widget.kind == 'kyc' ? (user['displayName'] ?? user['username'] ?? 'KYC appeal').toString() : widget.kind == 'audit' ? (row['action'] ?? 'Privileged action').toString() : 'Delivery attempts: ${row['attempts'] ?? 0}';
+      final detail = widget.kind == 'kyc' ? 'Status: ${row['status']} • ${kyc['docType'] ?? 'Document'}
+Reason: ${row['reason'] ?? 'Not supplied'}
+Masked number: ${kyc['maskedDocNumber'] ?? 'Unavailable'}' : widget.kind == 'audit' ? 'Actor: ${actor['displayName'] ?? actor['username'] ?? 'Unknown'}
+Target: ${row['targetType']} / ${row['targetId']}
+${row['reason'] ?? ''}' : 'Job: ${row['id']}
+${row['lastError'] ?? 'No error detail'}';
+      return Card(margin: const EdgeInsets.all(8), child: ListTile(isThreeLine: true, title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text(detail), trailing: widget.kind == 'audit' ? null : widget.kind == 'kyc' ? PopupMenuButton<String>(enabled: !busy.contains(row['id']), onSelected: (v) => act(row, v), itemBuilder: (_) => const [PopupMenuItem(value: 'approve', child: Text('Approve')), PopupMenuItem(value: 'reject', child: Text('Reject'))]) : TextButton(onPressed: busy.contains(row['id']) ? null : () => act(row, 'retry'), child: const Text('Retry'))));
+    }));
+  });
 }
