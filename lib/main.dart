@@ -22,6 +22,7 @@ import 'map_utils.dart';
 import 'initiatives_screen.dart';
 import 'initiative_outcome_review_screen.dart';
 import 'incoming_contribution_claims_screen.dart';
+import 'initiative_detail_management_screen.dart';
 import 'support_screen.dart';
 import 'government_case_screen.dart';
 import 'government_operations_screen.dart';
@@ -2400,6 +2401,24 @@ class _InboxScreenState extends State<InboxScreen>
                                     const IncomingContributionClaimsScreen(),
                               ),
                             );
+                          } else if (n['type'] ==
+                              'initiative_contribution_response') {
+                            final data = n['data'] is Map
+                                ? Map<String, dynamic>.from(n['data'] as Map)
+                                : <String, dynamic>{};
+                            final initiativeId = data['initiativeId']
+                                ?.toString();
+                            if (initiativeId != null &&
+                                initiativeId.isNotEmpty) {
+                              await Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      InitiativeDetailManagementScreen(
+                                        initiativeId: initiativeId,
+                                      ),
+                                ),
+                              );
+                            }
                           }
                         },
                       );
