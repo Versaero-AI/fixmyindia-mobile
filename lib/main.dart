@@ -21,6 +21,7 @@ import 'input_validation.dart';
 import 'initiatives_screen.dart';
 import 'support_screen.dart';
 import 'government_case_screen.dart';
+import 'government_operations_screen.dart';
 import 'voice_report_screen.dart';
 import 'moderation_screen.dart';
 import 'support_staff_screen.dart';
@@ -3745,6 +3746,42 @@ class _ProfileScreenState extends State<ProfileScreen> {
       child: ListView(
         padding: const EdgeInsets.all(22),
         children: [
+          FutureBuilder<List<dynamic>>(
+            future: me,
+            builder: (context, snapshot) {
+              final profile =
+                  snapshot.data?.isNotEmpty == true &&
+                      snapshot.data!.first is Map
+                  ? Map<String, dynamic>.from(snapshot.data!.first as Map)
+                  : <String, dynamic>{};
+              final role = (profile['role'] ?? '').toString().toLowerCase();
+              if (!['govt', 'admin'].contains(role))
+                return const SizedBox.shrink();
+              return Card(
+                color: const Color(0xFFE5F3EB),
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.account_balance_outlined,
+                    color: green,
+                  ),
+                  title: const Text(
+                    'Government operations',
+                    style: TextStyle(color: ink, fontWeight: FontWeight.w800),
+                  ),
+                  subtitle: const Text(
+                    'Manage cases within your assigned jurisdiction',
+                  ),
+                  trailing: const Icon(Icons.chevron_right, color: green),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const GovernmentOperationsScreen(),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 10),
           FutureBuilder<List<dynamic>>(
             future: me,
             builder: (context, snapshot) {
