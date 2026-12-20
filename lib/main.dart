@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:async';
 
 // ignore_for_file: deprecated_member_use
 
@@ -12,6 +13,7 @@ import 'package:image/image.dart' as img;
 import 'package:intl/intl.dart';
 
 import 'api_service.dart';
+import 'chat_crypto.dart';
 
 const ink = Color(0xFF172B4D);
 const green = Color(0xFF16845B);
@@ -1015,6 +1017,242 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
   );
 }
 
+class ChatConversationScreen extends StatefulWidget {
+  const ChatConversationScreen({
+    super.key,
+    required this.conversationId,
+    required this.peerId,
+    required this.peerName,
+  });
+  final String conversationId, peerId, peerName;
+  @override
+  State<ChatConversationScreen> createState() => _ChatConversationScreenState();
+}
+
+class _ChatConversationScreenState extends State<ChatConversationScreen> {
+  final controller = TextEditingController();
+  final crypto = ChatCrypto(api);
+  late Future<void> setup;
+  late Future<List<dynamic>> messages;
+  String? peerKey, myId, error;
+  bool sending = false;
+  @override
+  void initState() {
+    super.initState();
+    setup = _setup();
+    messages = Future.value([]);
+  }
+
+  Future<void> _setup() async {
+    try {
+      await crypto.ensureRegistered();
+      final profile = await api.get('/users/me');
+      if (profile is Map) myId = profile['id']?.toString();
+      final keys = await api.get(
+        '/users/keys/${widget.peerId}?limit=100&offset=0',
+      );
+      if (keys is List) {
+        for (final k in keys) {
+          if (k is Map &&
+              k['algorithm'] == 'X25519-HKDF-SHA256-AES256GCM-v1' &&
+              k['publicKey'] is String) {
+            peerKey = k['publicKey'] as String;
+            break;
+          }
+        }
+      }
+      if (peerKey == null)
+        throw const ApiException(
+          'This person has not registered an encryption key yet. Ask them to update and open FixMyIndia.',
+        );
+      await _load();
+    } catch (e) {
+      error = e.toString();
+    }
+  }
+
+  Future<void> _load() async {
+    final data = await api.get(
+      '/chat/conversations/${widget.conversationId}/messages?limit=100&offset=0',
+    );
+    messages = Future.value(data is List ? data : <dynamic>[]);
+  }
+
+  Future<void> _send() async {
+    final text = controller.text.trim();
+    if (text.isEmpty || sending || peerKey == null) return;
+    setState(() => sending = true);
+    try {
+      final encrypted = await crypto.encrypt(
+        widget.conversationId,
+        peerKey!,
+        text,
+      );
+      await api.post('/chat/conversations/${widget.conversationId}/messages', {
+        'type': 'text',
+        'ciphertext': encrypted,
+      });
+      controller.clear();
+      await _load();
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  Future<String> _messageText(Map<String, dynamic> m) async {
+    final sender = m['senderId']?.toString();
+    final key = sender == myId ? await crypto.myPublicKey : peerKey;
+    if (key == null) return '[Encryption key unavailable]';
+    try {
+      return await crypto.decrypt(
+        widget.conversationId,
+        key,
+        m['ciphertext'] as String,
+      );
+    } catch (_) {
+      return '[Unable to decrypt this message]';
+    }
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: const Color(0xFFF1F7F3),
+    appBar: AppBar(
+      title: Text(
+        widget.peerName,
+        style: const TextStyle(color: ink, fontWeight: FontWeight.w800),
+      ),
+      backgroundColor: const Color(0xFFF1F7F3),
+      iconTheme: const IconThemeData(color: ink),
+    ),
+    body: FutureBuilder<void>(
+      future: setup,
+      builder: (context, s) {
+        if (s.connectionState == ConnectionState.waiting)
+          return const Center(child: CircularProgressIndicator(color: green));
+        if (error != null)
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                error!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: ink),
+              ),
+            ),
+          );
+        return Column(
+          children: [
+            Expanded(
+              child: FutureBuilder<List<dynamic>>(
+                future: messages,
+                builder: (context, s) {
+                  if (s.connectionState == ConnectionState.waiting)
+                    return const Center(
+                      child: CircularProgressIndicator(color: green),
+                    );
+                  final rows = s.data ?? [];
+                  if (rows.isEmpty)
+                    return const MessageState(
+                      icon: Icons.lock_outline,
+                      title: 'Private conversation',
+                      message: 'Messages are encrypted on your device before they leave it.',
+                    );
+                  return ListView.builder(
+                    reverse: false,
+                    padding: const EdgeInsets.all(14),
+                    itemCount: rows.length,
+                    itemBuilder: (context, i) {
+                      final m = rows[i] is Map
+                          ? Map<String, dynamic>.from(rows[i] as Map)
+                          : <String, dynamic>{};
+                      return FutureBuilder<String>(
+                        future: _messageText(m),
+                        builder: (context, t) => Align(
+                          alignment: m['senderId'] == myId
+                              ? Alignment.centerRight
+                              : Alignment.centerLeft,
+                          child: Container(
+                            margin: const EdgeInsets.symmetric(vertical: 4),
+                            padding: const EdgeInsets.all(12),
+                            constraints: const BoxConstraints(maxWidth: 300),
+                            decoration: BoxDecoration(
+                              color: m['senderId'] == myId
+                                  ? const Color(0xFFD8F2E5)
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: Text(
+                              t.data ?? 'Decrypting…',
+                              style: const TextStyle(color: ink),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: controller,
+                        minLines: 1,
+                        maxLines: 4,
+                        decoration: InputDecoration(
+                          hintText: 'Message securely',
+                          filled: true,
+                          fillColor: Colors.white,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(22),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton.filled(
+                      onPressed: sending ? null : _send,
+                      style: IconButton.styleFrom(backgroundColor: green),
+                      icon: sending
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.send, color: Colors.white),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
 class InboxScreen extends StatefulWidget {
   const InboxScreen({super.key});
   @override
@@ -1026,10 +1264,14 @@ class _InboxScreenState extends State<InboxScreen>
   late final TabController tabs = TabController(length: 2, vsync: this);
   late Future<dynamic> conversations;
   late Future<dynamic> notifications;
+  Timer? _poller;
   @override
   void initState() {
     super.initState();
     refresh();
+    _poller = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (mounted) setState(refresh);
+    });
   }
 
   void refresh() {
@@ -1039,6 +1281,7 @@ class _InboxScreenState extends State<InboxScreen>
 
   @override
   void dispose() {
+    _poller?.cancel();
     tabs.dispose();
     super.dispose();
   }
@@ -1097,21 +1340,32 @@ class _InboxScreenState extends State<InboxScreen>
                       final c = list[i] is Map
                           ? Map<String, dynamic>.from(list[i] as Map)
                           : <String, dynamic>{};
+                      final peer = c['otherUser'];
                       return ListTile(
                         leading: const CircleAvatar(child: Icon(Icons.person)),
                         title: Text(
-                          (c['title'] ??
-                                  c['name'] ??
-                                  c['otherUser']?['displayName'] ??
-                                  'Conversation')
-                              .toString(),
+                          (peer is Map ? peer['displayName'] : null)
+                                  ?.toString() ??
+                              'Conversation',
                         ),
-                        subtitle: Text(
-                          (c['lastMessage']?['content'] ??
-                                  c['lastMessage'] ??
-                                  'Open conversation')
-                              .toString(),
-                        ),
+                        subtitle: const Text('End-to-end encrypted chat'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () {
+                          if (peer is! Map ||
+                              peer['id'] is! String ||
+                              c['id'] == null)
+                            return;
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => ChatConversationScreen(
+                                conversationId: c['id'].toString(),
+                                peerId: peer['id'] as String,
+                                peerName: (peer['displayName'] ?? 'Neighbour')
+                                    .toString(),
+                              ),
+                            ),
+                          );
+                        },
                       );
                     },
                   );
@@ -1153,6 +1407,24 @@ class _InboxScreenState extends State<InboxScreen>
                           (n['body'] ?? n['message'] ?? 'New activity')
                               .toString(),
                         ),
+                        trailing: n['isRead'] == true
+                            ? null
+                            : const Icon(Icons.circle, color: green, size: 9),
+                        onTap: () async {
+                          if (n['id'] is String && n['isRead'] != true) {
+                            try {
+                              await api.post('/notifications/mark-read', {
+                                'ids': [n['id']],
+                              });
+                              if (mounted) setState(refresh);
+                            } catch (e) {
+                              if (mounted)
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(e.toString())),
+                                );
+                            }
+                          }
+                        },
                       );
                     },
                   );
@@ -1901,6 +2173,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 .toString(),
                           ),
                           subtitle: Text('@${p['username'] ?? ''}'),
+                          trailing: title == 'Followers' && p['id'] is String
+                              ? TextButton(
+                                  onPressed: () async {
+                                    try {
+                                      await api.post('/follow/${p['id']}', {});
+                                      if (mounted)
+                                        ScaffoldMessenger.of(this.context)
+                                            .showSnackBar(
+                                              const SnackBar(
+                                                content: Text(
+                                                  'Following this neighbour',
+                                                ),
+                                              ),
+                                            );
+                                    } catch (e) {
+                                      if (mounted)
+                                        ScaffoldMessenger.of(
+                                          this.context,
+                                        ).showSnackBar(
+                                          SnackBar(content: Text(e.toString())),
+                                        );
+                                    }
+                                  },
+                                  child: const Text('Follow'),
+                                )
+                              : null,
                         );
                       },
                     );
