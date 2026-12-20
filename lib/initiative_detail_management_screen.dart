@@ -245,6 +245,187 @@ class _InitiativeDetailManagementScreenState
     }
   }
 
+  Future<void> _createContribution() async {
+    final formKey = GlobalKey<FormState>();
+    final name = TextEditingController();
+    final description = TextEditingController();
+    final partnerId = TextEditingController();
+    var type = 'organization';
+    var role = 'supported_by';
+    try {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: const Text('Record a contribution'),
+            content: SizedBox(
+              width: 440,
+              child: SingleChildScrollView(
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextFormField(
+                        controller: name,
+                        maxLength: 160,
+                        decoration: const InputDecoration(
+                          labelText: 'Contributor name',
+                        ),
+                        validator: (v) => (v ?? '').trim().length < 2
+                            ? 'Enter a contributor name.'
+                            : null,
+                      ),
+                      DropdownButtonFormField<String>(
+                        initialValue: type,
+                        decoration: const InputDecoration(
+                          labelText: 'Contributor type',
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'organization',
+                            child: Text('Organisation'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'business',
+                            child: Text('Business'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'government',
+                            child: Text('Government'),
+                          ),
+                        ],
+                        onChanged: (v) =>
+                            setDialogState(() => type = v ?? type),
+                      ),
+                      DropdownButtonFormField<String>(
+                        initialValue: role,
+                        decoration: const InputDecoration(
+                          labelText: 'Contribution role',
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'initiated_by',
+                            child: Text('Initiated by'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'funded_by',
+                            child: Text('Funded by'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'facilitated_by',
+                            child: Text('Facilitated by'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'executed_by',
+                            child: Text('Executed by'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'supported_by',
+                            child: Text('Supported by'),
+                          ),
+                        ],
+                        onChanged: (v) =>
+                            setDialogState(() => role = v ?? role),
+                      ),
+                      if (type == 'organization')
+                        TextFormField(
+                          controller: partnerId,
+                          maxLength: 64,
+                          decoration: const InputDecoration(
+                            labelText: 'Partner organisation ID',
+                          ),
+                          validator: (v) =>
+                              type == 'organization' && (v ?? '').trim().isEmpty
+                              ? 'Partner organisation ID is required.'
+                              : null,
+                        ),
+                      TextFormField(
+                        controller: description,
+                        maxLength: 1200,
+                        minLines: 2,
+                        maxLines: 4,
+                        decoration: const InputDecoration(
+                          labelText: 'Contribution details (optional)',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  if (formKey.currentState!.validate())
+                    Navigator.pop(dialogContext, true);
+                },
+                child: const Text('Record claim'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (accepted != true || !mounted) return;
+      await api.post('/initiatives/${widget.initiativeId}/contributions', {
+        'contributorName': name.text.trim(),
+        'contributorType': type,
+        'role': role,
+        'description': description.text.trim(),
+        if (type == 'organization')
+          'contributorOrganizationId': partnerId.text.trim(),
+      });
+      if (!mounted) return;
+      setState(_load);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Contribution claim recorded.')),
+      );
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      name.dispose();
+      description.dispose();
+      partnerId.dispose();
+    }
+  }
+
+  Future<void> _attachContributionEvidence(Map<String, dynamic> claim) async {
+    final id = claim['id'].toString();
+    if (_busy.contains(id)) return;
+    try {
+      final picked = await _picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 88,
+      );
+      if (picked == null || !mounted) return;
+      setState(() => _busy.add(id));
+      final uploadId = await api.uploadPrivateEvidence(File(picked.path));
+      await api.post(
+        '/initiatives/${widget.initiativeId}/contributions/$id/evidence',
+        {'uploadId': uploadId},
+      );
+      if (!mounted) return;
+      setState(_load);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Private contribution evidence attached.'),
+        ),
+      );
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      if (mounted) setState(() => _busy.remove(id));
+    }
+  }
+
   Future<void> _reviewVolunteer(
     Map<String, dynamic> application,
     String status,
@@ -545,13 +726,24 @@ class _InitiativeDetailManagementScreenState
                 );
               }),
               const SizedBox(height: 18),
-              const Text(
-                'Contribution claims',
-                style: TextStyle(
-                  color: _detailInk,
-                  fontWeight: FontWeight.w900,
-                  fontSize: 17,
-                ),
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Contribution claims',
+                      style: TextStyle(
+                        color: _detailInk,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 17,
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: _createContribution,
+                    icon: const Icon(Icons.add),
+                    label: const Text('Record'),
+                  ),
+                ],
               ),
               const SizedBox(height: 8),
               if (contributions.isEmpty)
@@ -570,6 +762,15 @@ class _InitiativeDetailManagementScreenState
                     subtitle: Text(
                       '${(claim['role'] ?? '').toString().replaceAll('_', ' ')} • ${claim['status'] ?? 'claimed'} • ${claim['evidenceCount'] ?? 0} evidence file(s)',
                     ),
+                    trailing: claim['status'] == 'claimed'
+                        ? IconButton(
+                            tooltip: 'Attach private evidence',
+                            onPressed: _busy.contains(claim['id'].toString())
+                                ? null
+                                : () => _attachContributionEvidence(claim),
+                            icon: const Icon(Icons.attach_file),
+                          )
+                        : null,
                   ),
                 ),
               ),
