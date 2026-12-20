@@ -4114,6 +4114,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   late Future<List<dynamic>> me;
   late Future<List<dynamic>> followers;
   late Future<List<dynamic>> following;
+  bool _showingCachedProfile = false;
   @override
   void initState() {
     super.initState();
@@ -4121,15 +4122,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   void refresh() {
-    me = api
-        .get('/users/me')
-        .then((v) => v is Map<String, dynamic> ? [v] : <dynamic>[]);
+    _showingCachedProfile = false;
+    me = _loadProfile();
     followers = api
         .get('/follow/followers/me?limit=100&offset=0')
         .then((v) => v is List ? v : <dynamic>[]);
     following = api
         .get('/follow/following/me?limit=100&offset=0')
         .then((v) => v is List ? v : <dynamic>[]);
+  }
+
+  Future<List<dynamic>> _loadProfile() async {
+    try {
+      final value = await api.get('/users/me');
+      if (value is Map) return [Map<String, dynamic>.from(value)];
+      throw const ApiException('The profile response was invalid.');
+    } catch (_) {
+      final store = await DeltaSyncStore.forCurrentAccount();
+      final cached = await store?.readProfile();
+      if (cached != null) {
+        if (mounted) setState(() => _showingCachedProfile = true);
+        return [cached];
+      }
+      rethrow;
+    }
   }
 
   Future<void> editProfile() async {
@@ -4605,6 +4621,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ),
           const SizedBox(height: 18),
+          if (_showingCachedProfile)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: Text(
+                'Offline view: showing your last synced profile. Profile changes need a connection.',
+                style: TextStyle(color: Color(0xFF667085), fontSize: 12),
+              ),
+            ),
           FutureBuilder<List<dynamic>>(
             future: me,
             builder: (context, s) {
