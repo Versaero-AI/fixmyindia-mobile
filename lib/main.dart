@@ -1722,6 +1722,48 @@ class IssueCard extends StatelessWidget {
                     ),
                   ],
                 ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    TextButton.icon(
+                      onPressed: post['id'] is! String
+                          ? null
+                          : () async {
+                              try {
+                                await api.post('/votes/${post['id']}', {
+                                  'vote': 1,
+                                });
+                                if (context.mounted)
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('You supported this issue'),
+                                    ),
+                                  );
+                              } catch (e) {
+                                if (context.mounted)
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(e.toString())),
+                                  );
+                              }
+                            },
+                      icon: const Icon(Icons.thumb_up_alt_outlined, size: 17),
+                      label: const Text('Support'),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton.icon(
+                      onPressed: post['id'] is! String
+                          ? null
+                          : () => showModalBottomSheet<void>(
+                              context: context,
+                              isScrollControlled: true,
+                              builder: (_) =>
+                                  CommentsSheet(postId: post['id'] as String),
+                            ),
+                      icon: const Icon(Icons.mode_comment_outlined, size: 17),
+                      label: Text('Comment · $comments'),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -1729,6 +1771,128 @@ class IssueCard extends StatelessWidget {
       ),
     );
   }
+}
+
+class CommentsSheet extends StatefulWidget {
+  const CommentsSheet({super.key, required this.postId});
+  final String postId;
+  @override
+  State<CommentsSheet> createState() => _CommentsSheetState();
+}
+
+class _CommentsSheetState extends State<CommentsSheet> {
+  final text = TextEditingController();
+  late Future<dynamic> comments;
+  bool sending = false;
+  @override
+  void initState() {
+    super.initState();
+    comments = api.get('/comments/post/${widget.postId}?limit=100&offset=0');
+  }
+
+  @override
+  void dispose() {
+    text.dispose();
+    super.dispose();
+  }
+
+  Future<void> send() async {
+    final value = text.text.trim();
+    if (value.length < 2 || sending) return;
+    setState(() => sending = true);
+    try {
+      await api.post('/comments/${widget.postId}', {'text': value});
+      text.clear();
+      setState(
+        () => comments = api.get(
+          '/comments/post/${widget.postId}?limit=100&offset=0',
+        ),
+      );
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: SizedBox(
+      height: MediaQuery.sizeOf(context).height * .75,
+      child: Column(
+        children: [
+          const Padding(
+            padding: EdgeInsets.all(18),
+            child: Text(
+              'Comments',
+              style: TextStyle(
+                color: ink,
+                fontSize: 20,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ),
+          Expanded(
+            child: FutureBuilder<dynamic>(
+              future: comments,
+              builder: (context, s) {
+                if (s.connectionState == ConnectionState.waiting)
+                  return const Center(
+                    child: CircularProgressIndicator(color: green),
+                  );
+                final rows = s.data is List ? s.data as List : [];
+                if (rows.isEmpty)
+                  return const Center(
+                    child: Text('No comments yet. Start the conversation.'),
+                  );
+                return ListView.builder(
+                  itemCount: rows.length,
+                  itemBuilder: (context, i) {
+                    final c = rows[i] is Map
+                        ? Map<String, dynamic>.from(rows[i] as Map)
+                        : <String, dynamic>{};
+                    final user = c['user'];
+                    return ListTile(
+                      leading: const CircleAvatar(child: Icon(Icons.person)),
+                      title: Text(
+                        (user is Map
+                                    ? (user['displayName'] ?? user['username'])
+                                    : null)
+                                ?.toString() ??
+                            'Neighbour',
+                      ),
+                      subtitle: Text((c['text'] ?? '').toString()),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: text,
+                    decoration: const InputDecoration(
+                      hintText: 'Write a comment',
+                    ),
+                  ),
+                ),
+                IconButton(
+                  onPressed: sending ? null : send,
+                  icon: const Icon(Icons.send, color: green),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class ReportScreen extends StatefulWidget {
