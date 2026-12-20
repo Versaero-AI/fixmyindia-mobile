@@ -282,12 +282,22 @@ class _StaffTicketDetailState extends State<_StaffTicketDetail> {
   }
 
   Future<void> _send(String endpoint, TextEditingController controller) async {
-    if (controller.text.trim().length < 2 || _busy) return;
+    final text = controller.text.trim();
+    if (_busy) return;
+    if (text.length < 2 || text.length > 5000) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Message must be between 2 and 5,000 characters.'),
+        ),
+      );
+      return;
+    }
     setState(() => _busy = true);
     try {
       await api.post('/support/tickets/${widget.ticketId}/$endpoint', {
-        'text': controller.text.trim(),
+        'text': text,
       });
+      if (!mounted) return;
       controller.clear();
       setState(_load);
     } catch (error) {
@@ -369,6 +379,7 @@ class _StaffTicketDetailState extends State<_StaffTicketDetail> {
             const SizedBox(height: 12),
             TextField(
               controller: _reply,
+              maxLength: 5000,
               minLines: 2,
               maxLines: 4,
               decoration: const InputDecoration(
@@ -386,6 +397,7 @@ class _StaffTicketDetailState extends State<_StaffTicketDetail> {
             const Divider(height: 28),
             TextField(
               controller: _note,
+              maxLength: 5000,
               minLines: 2,
               maxLines: 4,
               decoration: const InputDecoration(
