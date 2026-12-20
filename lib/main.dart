@@ -2937,6 +2937,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
               leading: const Icon(Icons.privacy_tip_outlined, color: green),
               title: const Text('Privacy and account settings'),
               subtitle: const Text('Manage your profile and privacy.'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const PrivacySettingsScreen(),
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 18),
@@ -2997,6 +3003,166 @@ class _ProfileCount extends StatelessWidget {
           ],
         ),
       ),
+    ),
+  );
+}
+
+class PrivacySettingsScreen extends StatefulWidget {
+  const PrivacySettingsScreen({super.key});
+  @override
+  State<PrivacySettingsScreen> createState() => _PrivacySettingsScreenState();
+}
+
+class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
+  late Future<dynamic> profile;
+  late Future<List<dynamic>> blocked;
+  bool saving = false;
+  @override
+  void initState() {
+    super.initState();
+    refresh();
+  }
+
+  void refresh() {
+    profile = api.get('/users/me');
+    blocked = api
+        .get('/users/blocked?limit=100&offset=0')
+        .then((v) => v is List ? v : <dynamic>[]);
+  }
+
+  Future<void> updateSetting(Map<String, dynamic> changes) async {
+    setState(() => saving = true);
+    try {
+      await api.updateProfile(changes);
+      if (mounted) setState(refresh);
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  Future<void> unblock(String id) async {
+    try {
+      await api.delete('/users/block/$id');
+      if (mounted) setState(refresh);
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Privacy and safety')),
+    body: ListView(
+      padding: const EdgeInsets.all(18),
+      children: [
+        const Text(
+          'Your visibility',
+          style: TextStyle(
+            color: ink,
+            fontSize: 21,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        const SizedBox(height: 10),
+        FutureBuilder<dynamic>(
+          future: profile,
+          builder: (context, s) {
+            if (s.connectionState == ConnectionState.waiting)
+              return const LinearProgressIndicator(color: green);
+            if (s.data is! Map)
+              return Text(
+                s.error?.toString() ?? 'Could not load privacy settings',
+              );
+            final p = Map<String, dynamic>.from(s.data as Map);
+            final isPrivate = p['profileVisibility'] == 'private';
+            final anonymous = p['defaultAnonymous'] == true;
+            return Column(
+              children: [
+                SwitchListTile(
+                  value: isPrivate,
+                  activeColor: green,
+                  title: const Text('Private profile'),
+                  subtitle: const Text(
+                    'Only you and authorised staff can view your profile.',
+                  ),
+                  onChanged: saving
+                      ? null
+                      : (v) => updateSetting({
+                          'profileVisibility': v ? 'private' : 'public',
+                        }),
+                ),
+                SwitchListTile(
+                  value: anonymous,
+                  activeColor: green,
+                  title: const Text('Post reports anonymously by default'),
+                  subtitle: const Text(
+                    'You can still change this for each report.',
+                  ),
+                  onChanged: saving
+                      ? null
+                      : (v) => updateSetting({'defaultAnonymous': v}),
+                ),
+              ],
+            );
+          },
+        ),
+        const Divider(height: 30),
+        const Text(
+          'Blocked accounts',
+          style: TextStyle(
+            color: ink,
+            fontSize: 21,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        const SizedBox(height: 8),
+        FutureBuilder<List<dynamic>>(
+          future: blocked,
+          builder: (context, s) {
+            if (s.connectionState == ConnectionState.waiting)
+              return const LinearProgressIndicator(color: green);
+            if (s.hasError)
+              return Text('Could not load blocked accounts: ${s.error}');
+            final rows = s.data ?? [];
+            if (rows.isEmpty)
+              return const Padding(
+                padding: EdgeInsets.symmetric(vertical: 18),
+                child: Text('You have not blocked anyone.'),
+              );
+            return Column(
+              children: rows.whereType<Map>().map((raw) {
+                final user = Map<String, dynamic>.from(raw);
+                final id = user['id']?.toString() ?? '';
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const CircleAvatar(
+                    child: Icon(Icons.person_off_outlined),
+                  ),
+                  title: Text(
+                    (user['displayName'] ?? 'FixMyIndia member').toString(),
+                  ),
+                  subtitle: Text('@${user['username'] ?? ''}'),
+                  trailing: TextButton(
+                    onPressed: id.isEmpty ? null : () => unblock(id),
+                    child: const Text('Unblock'),
+                  ),
+                );
+              }).toList(),
+            );
+          },
+        ),
+        const SizedBox(height: 18),
+        const Text(
+          'Privacy controls are applied by the server to profile and follow access, not just hidden in the app.',
+          style: TextStyle(color: Color(0xFF667085), height: 1.45),
+        ),
+      ],
     ),
   );
 }
