@@ -66,6 +66,41 @@ void main() {
     },
   );
 
+  test(
+    'cached comments are scoped to a post and sorted oldest first',
+    () async {
+      final store = DeltaSyncStore(scope: 'comment-cache', directory: root);
+      await store.commitPage(
+        delta(
+          comments: [
+            {
+              'id': 'c2',
+              'postId': 'p1',
+              'text': 'second',
+              'createdAt': '2026-01-02',
+            },
+            {
+              'id': 'c3',
+              'postId': 'p2',
+              'text': 'other post',
+              'createdAt': '2026-01-03',
+            },
+            {
+              'id': 'c1',
+              'postId': 'p1',
+              'text': 'first',
+              'createdAt': '2026-01-01',
+            },
+          ],
+        ),
+        'comments-cursor',
+      );
+      final cached = await store.readCommentsForPost('p1');
+      expect(cached.map((row) => row['id']), ['c1', 'c2']);
+      expect(await store.readCommentsForPost('p2'), hasLength(1));
+    },
+  );
+
   test('account scopes cannot read another account data', () async {
     final a = DeltaSyncStore(scope: 'a', directory: root);
     final b = DeltaSyncStore(scope: 'b', directory: root);

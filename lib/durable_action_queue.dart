@@ -97,7 +97,8 @@ class DurableActionQueue {
       );
     }
     await temp.writeAsString(encoded, flush: true);
-    if (await file.exists()) await file.delete();
+    // Rename over the previous file in one filesystem operation. Deleting the
+    // old file first creates a crash window in which every pending action is lost.
     await temp.rename(file.path);
   }
 }

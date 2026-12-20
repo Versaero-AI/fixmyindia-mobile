@@ -2982,7 +2982,7 @@ class _CommentsSheetState extends State<CommentsSheet> {
   @override
   void initState() {
     super.initState();
-    comments = api.get('/comments/post/${widget.postId}?limit=100&offset=0');
+    comments = _loadComments();
     _identityReady = _restorePendingComment();
   }
 
@@ -2990,6 +2990,19 @@ class _CommentsSheetState extends State<CommentsSheet> {
   void dispose() {
     text.dispose();
     super.dispose();
+  }
+
+  Future<dynamic> _loadComments() async {
+    try {
+      return await api.get(
+        '/comments/post/${widget.postId}?limit=100&offset=0',
+      );
+    } catch (_) {
+      final store = await DeltaSyncStore.forCurrentAccount();
+      final cached = await store?.readCommentsForPost(widget.postId) ?? [];
+      if (cached.isNotEmpty) return cached;
+      rethrow;
+    }
   }
 
   Future<void> _restorePendingComment() async {
@@ -3046,11 +3059,7 @@ class _CommentsSheetState extends State<CommentsSheet> {
       _pendingRequestId = null;
       _pendingRequestText = null;
       text.clear();
-      setState(
-        () => comments = api.get(
-          '/comments/post/${widget.postId}?limit=100&offset=0',
-        ),
-      );
+      setState(() => comments = _loadComments());
     } catch (e) {
       if (mounted)
         ScaffoldMessenger.of(context)

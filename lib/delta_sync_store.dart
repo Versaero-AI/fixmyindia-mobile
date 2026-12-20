@@ -122,6 +122,20 @@ class DeltaSyncStore {
         : <Map<String, dynamic>>[];
   }
 
+  Future<List<Map<String, dynamic>>> readCommentsForPost(String postId) async {
+    if (postId.isEmpty) throw ArgumentError.value(postId, 'postId');
+    final rows = await readRows('comments');
+    final matching = rows
+        .where((row) => row['postId'] == postId && row['status'] != 'removed')
+        .toList();
+    matching.sort(
+      (a, b) => (a['createdAt'] ?? '').toString().compareTo(
+        (b['createdAt'] ?? '').toString(),
+      ),
+    );
+    return matching;
+  }
+
   Future<Map<String, dynamic>?> readProfile() async {
     final state = await _read();
     final profile = (state['resources'] as Map)['profile'];
