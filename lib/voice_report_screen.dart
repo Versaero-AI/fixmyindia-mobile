@@ -237,7 +237,7 @@ class _VoiceReportScreenState extends State<VoiceReportScreen> {
             controller: _transcript,
             minLines: 5,
             maxLines: 10,
-            enabled: !_busy,
+            enabled: !_busy && !_confirmed,
             decoration: const InputDecoration(
               border: OutlineInputBorder(),
               hintText: 'Your transcript will appear here…',
@@ -245,7 +245,7 @@ class _VoiceReportScreenState extends State<VoiceReportScreen> {
           ),
           const SizedBox(height: 12),
           FilledButton.icon(
-            onPressed: _busy ? null : _confirm,
+            onPressed: _busy || _confirmed ? null : _confirm,
             icon: const Icon(Icons.check_circle_outline),
             label: const Text('Confirm edited transcript'),
           ),
