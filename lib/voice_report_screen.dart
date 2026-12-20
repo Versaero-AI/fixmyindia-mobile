@@ -22,6 +22,7 @@ class _VoiceReportScreenState extends State<VoiceReportScreen> {
   bool _recording = false;
   bool _busy = false;
   bool _consent = false;
+  bool _confirmed = false;
   String _status = 'Record a clear description of the civic issue.';
   Timer? _clock;
   int _seconds = 0;
@@ -122,11 +123,13 @@ class _VoiceReportScreenState extends State<VoiceReportScreen> {
       final result = await api.post('/voice/transcriptions/$id/confirm', {
         'transcript': _transcript.text.trim(),
       });
-      setState(
-        () => _status = result is Map && result['status'] == 'confirmed'
-            ? 'Transcript confirmed. You can now use this text as your issue description.'
-            : 'Confirmation response received.',
-      );
+      if (!mounted) return;
+      setState(() {
+        _confirmed = result is Map && result['status'] == 'confirmed';
+        _status = _confirmed
+            ? 'Transcript confirmed. Continue to the report form to attach it to your issue.'
+            : 'Confirmation response received.';
+      });
     } catch (e) {
       setState(() => _status = e.toString());
     } finally {
@@ -246,6 +249,18 @@ class _VoiceReportScreenState extends State<VoiceReportScreen> {
             icon: const Icon(Icons.check_circle_outline),
             label: const Text('Confirm edited transcript'),
           ),
+          if (_confirmed)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: FilledButton.icon(
+                onPressed: () => Navigator.of(context).pop({
+                  'transcript': _transcript.text.trim(),
+                  'voiceSubmissionId': _submissionId,
+                }),
+                icon: const Icon(Icons.post_add),
+                label: const Text('Use in report form'),
+              ),
+            ),
         ],
       ],
     ),

@@ -406,6 +406,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   String locationLabel = 'Detecting your location…';
   int unreadNotifications = 0;
   int _unreadRefreshVersion = 0;
+  String? _voiceDraft;
+  String? _voiceSubmissionId;
   StreamSubscription<Map<String, dynamic>>? _notificationEvents;
   StreamSubscription<bool>? _pushEvents;
 
@@ -456,6 +458,22 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         setState(() => unreadNotifications = count);
       }
     } catch (_) {}
+  }
+
+  void _useVoiceTranscript(String transcript, String submissionId) {
+    setState(() {
+      _voiceDraft = transcript;
+      _voiceSubmissionId = submissionId;
+      tab = 3;
+    });
+  }
+
+  void _reportSubmitted() {
+    setState(() {
+      tab = 0;
+      _voiceDraft = null;
+      _voiceSubmissionId = null;
+    });
   }
 
   Future<void> _signOut() async {
@@ -567,9 +585,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           stateName: browseState,
           districtName: browseDistrict,
         ),
-        ReportScreen(onSubmitted: () => setState(() => tab = 0)),
+        ReportScreen(
+          onSubmitted: _reportSubmitted,
+          voiceTranscript: _voiceDraft,
+          voiceSubmissionId: _voiceSubmissionId,
+        ),
         InboxScreen(onNotificationsChanged: _refreshUnread),
-        ProfileScreen(onSignOut: _signOut),
+        ProfileScreen(
+          onSignOut: _signOut,
+          onUseVoiceTranscript: _useVoiceTranscript,
+        ),
       ],
     ),
     bottomNavigationBar: NavigationBar(
@@ -2864,8 +2889,15 @@ class _CommentsSheetState extends State<CommentsSheet> {
 }
 
 class ReportScreen extends StatefulWidget {
-  const ReportScreen({super.key, required this.onSubmitted});
+  const ReportScreen({
+    super.key,
+    required this.onSubmitted,
+    this.voiceTranscript,
+    this.voiceSubmissionId,
+  });
   final VoidCallback onSubmitted;
+  final String? voiceTranscript;
+  final String? voiceSubmissionId;
   @override
   State<ReportScreen> createState() => _ReportScreenState();
 }
@@ -2887,7 +2919,20 @@ class _ReportScreenState extends State<ReportScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.voiceTranscript != null) {
+      description.text = widget.voiceTranscript!;
+    }
     _loadReportDefaults();
+  }
+
+  @override
+  void didUpdateWidget(covariant ReportScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.voiceSubmissionId != null &&
+        widget.voiceSubmissionId != oldWidget.voiceSubmissionId) {
+      description.text = widget.voiceTranscript ?? '';
+      error = null;
+    }
   }
 
   Future<void> _loadReportDefaults() async {
@@ -3029,6 +3074,7 @@ class _ReportScreenState extends State<ReportScreen> {
         state: capturedState,
         district: capturedDistrict,
         anonymous: anonymous,
+        voiceSubmissionId: widget.voiceSubmissionId,
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -3563,8 +3609,14 @@ class _PublicStat extends StatelessWidget {
 }
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key, required this.onSignOut});
+  const ProfileScreen({
+    super.key,
+    required this.onSignOut,
+    required this.onUseVoiceTranscript,
+  });
   final Future<void> Function() onSignOut;
+  final void Function(String transcript, String submissionId)
+  onUseVoiceTranscript;
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
@@ -3972,9 +4024,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               subtitle: const Text('Speak an issue and review its transcript'),
               trailing: const Icon(Icons.chevron_right, color: green),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const VoiceReportScreen()),
-              ),
+              onTap: () async {
+                final result = await Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const VoiceReportScreen()),
+                );
+                if (!mounted || result is! Map) return;
+                final transcript = result['transcript'];
+                final submissionId = result['voiceSubmissionId'];
+                if (transcript is String &&
+                    submissionId is String &&
+                    transcript.trim().isNotEmpty &&
+                    submissionId.isNotEmpty) {
+                  widget.onUseVoiceTranscript(transcript, submissionId);
+                }
+              },
             ),
           ),
           const SizedBox(height: 10),
