@@ -238,19 +238,22 @@ class _GovernmentCaseOperationsState extends State<_GovernmentCaseOperations> {
                 if (eventType != 'no_response_recorded')
                   TextField(
                     controller: authority,
+                    maxLength: 180,
                     decoration: const InputDecoration(
-                      labelText: 'Authority / department',
+                      labelText: 'Authority / department (required)',
                     ),
                   ),
                 if (eventType == 'delivery_recorded') ...[
                   TextField(
                     controller: channel,
+                    maxLength: 80,
                     decoration: const InputDecoration(
                       labelText: 'Delivery channel (required)',
                     ),
                   ),
                   TextField(
                     controller: reference,
+                    maxLength: 160,
                     decoration: const InputDecoration(
                       labelText: 'Delivery reference (required)',
                     ),
@@ -258,6 +261,7 @@ class _GovernmentCaseOperationsState extends State<_GovernmentCaseOperations> {
                 ],
                 TextField(
                   controller: note,
+                  maxLength: 1500,
                   minLines: 2,
                   maxLines: 4,
                   decoration: const InputDecoration(
@@ -313,7 +317,30 @@ class _GovernmentCaseOperationsState extends State<_GovernmentCaseOperations> {
       ),
     );
     if (confirmed == true) {
-      if (needsEvidence && uploadId == null) {
+      final authorityValue = authority.text.trim();
+      final channelValue = channel.text.trim();
+      final referenceValue = reference.text.trim();
+      final noteValue = note.text.trim();
+      String? validationMessage;
+      if (eventType != 'no_response_recorded' &&
+          (authorityValue.length < 2 || authorityValue.length > 180)) {
+        validationMessage =
+            'Enter an authority name between 2 and 180 characters.';
+      } else if (eventType == 'delivery_recorded' &&
+          (channelValue.length < 2 || channelValue.length > 80)) {
+        validationMessage =
+            'Enter a delivery channel between 2 and 80 characters.';
+      } else if (eventType == 'delivery_recorded' &&
+          (referenceValue.length < 2 || referenceValue.length > 160)) {
+        validationMessage =
+            'Enter a delivery reference between 2 and 160 characters.';
+      } else if (noteValue.length > 1500) {
+        validationMessage = 'The note must be 1,500 characters or fewer.';
+      }
+      if (validationMessage != null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(validationMessage)));
+      } else if (needsEvidence && uploadId == null) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Private evidence is required for this event.'),
@@ -324,14 +351,10 @@ class _GovernmentCaseOperationsState extends State<_GovernmentCaseOperations> {
         try {
           await api.post('/govt/posts/${widget.post['id']}/events', {
             'eventType': eventType,
-            'authorityName': authority.text.trim().isEmpty
-                ? null
-                : authority.text.trim(),
-            'channel': channel.text.trim().isEmpty ? null : channel.text.trim(),
-            'reference': reference.text.trim().isEmpty
-                ? null
-                : reference.text.trim(),
-            'note': note.text.trim().isEmpty ? null : note.text.trim(),
+            'authorityName': authorityValue.isEmpty ? null : authorityValue,
+            'channel': channelValue.isEmpty ? null : channelValue,
+            'reference': referenceValue.isEmpty ? null : referenceValue,
+            'note': noteValue.isEmpty ? null : noteValue,
             'uploadId': uploadId,
           });
           if (mounted) {
