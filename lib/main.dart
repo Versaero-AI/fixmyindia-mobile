@@ -380,6 +380,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   String? browseDistrict;
   String locationLabel = 'Detecting your location…';
   int unreadNotifications = 0;
+  int _unreadRefreshVersion = 0;
   StreamSubscription<Map<String, dynamic>>? _notificationEvents;
   StreamSubscription<bool>? _pushEvents;
 
@@ -402,6 +403,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       realtime.connect();
+      _refreshUnread();
       unawaited(pushService.initialize());
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
@@ -419,9 +421,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   Future<void> _refreshUnread() async {
+    final requestVersion = ++_unreadRefreshVersion;
     try {
       final count = await api.unreadNotificationCount();
-      if (mounted) setState(() => unreadNotifications = count);
+      // Multiple realtime events can trigger overlapping count requests. Only
+      // the newest response may update the badge, otherwise a slow stale
+      // response can overwrite a newer unread count.
+      if (mounted && requestVersion == _unreadRefreshVersion) {
+        setState(() => unreadNotifications = count);
+      }
     } catch (_) {}
   }
 
