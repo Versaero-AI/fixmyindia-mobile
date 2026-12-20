@@ -1699,7 +1699,9 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
       final conversationId = event['conversationId']?.toString();
       final messageId = event['messageId']?.toString();
       if (conversationId == widget.conversationId && mounted) {
-        if (messageId != null && messageId.isNotEmpty) {
+        if (messageId != null &&
+            messageId.isNotEmpty &&
+            event['type'] != 'message_read') {
           realtime.acknowledge(messageId, read: true);
         }
         unawaited(_refreshLatestMessages());
@@ -2114,7 +2116,9 @@ class _InboxScreenState extends State<InboxScreen>
     refresh();
     _realtimeSub = realtime.events.listen((event) {
       final messageId = event['messageId']?.toString();
-      if (messageId != null && messageId.isNotEmpty) {
+      if (messageId != null &&
+          messageId.isNotEmpty &&
+          event['type'] != 'message_read') {
         realtime.acknowledge(messageId);
       }
       if (mounted) setState(refresh);
