@@ -17,7 +17,7 @@ class _PagedPostsClient extends http.BaseClient {
     final count = offset == 0 ? limit : 40;
     final posts = List.generate(
       count,
-      (index) => {'id': 'post-' + (offset + index).toString()},
+      (index) => {'id': 'post-${offset + index}'},
     );
     return http.StreamedResponse(
       Stream.value(utf8.encode(jsonEncode(posts))),

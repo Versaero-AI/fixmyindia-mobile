@@ -215,7 +215,7 @@ class ApiService {
         query['district'] = district.trim();
       }
 
-      final result = await get(path + '?' + Uri(queryParameters: query).query);
+      final result = await get('$path?${Uri(queryParameters: query).query}');
       if (result is! List) {
         throw const ApiException(
           'The issue feed returned an unexpected response.',
