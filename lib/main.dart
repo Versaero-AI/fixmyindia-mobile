@@ -2878,6 +2878,10 @@ class _CommentsSheetState extends State<CommentsSheet> {
   final text = TextEditingController();
   late Future<dynamic> comments;
   bool sending = false;
+  String? _pendingRequestId;
+  String? _pendingRequestText;
+  static const Uuid _commentUuid = Uuid();
+
   @override
   void initState() {
     super.initState();
@@ -2893,9 +2897,18 @@ class _CommentsSheetState extends State<CommentsSheet> {
   Future<void> send() async {
     final value = text.text.trim();
     if (value.length < 2 || sending) return;
+    if (_pendingRequestId == null || _pendingRequestText != value) {
+      _pendingRequestId = _commentUuid.v4();
+      _pendingRequestText = value;
+    }
     setState(() => sending = true);
     try {
-      await api.post('/comments/${widget.postId}', {'text': value});
+      await api.post('/comments/${widget.postId}', {
+        'text': value,
+        'clientRequestId': _pendingRequestId,
+      });
+      _pendingRequestId = null;
+      _pendingRequestText = null;
       text.clear();
       setState(
         () => comments = api.get(
