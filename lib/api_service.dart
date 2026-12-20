@@ -318,6 +318,35 @@ class ApiService {
     }
   }
 
+  Future<String> uploadPrivateAudio(File audio) async {
+    final request = http.MultipartRequest(
+      'POST',
+      _uri('/storage/upload?visibility=private'),
+    );
+    request.headers.addAll(await _headers(json: false));
+    request.files.add(
+      await http.MultipartFile.fromPath(
+        'file',
+        audio.path,
+        filename: 'voice-report.m4a',
+      ),
+    );
+    try {
+      final response = await http.Response.fromStream(await request.send());
+      final body = _decode(response);
+      if (body is! Map || body['uploadId'] is! String) {
+        throw const ApiException('The audio upload response was incomplete.');
+      }
+      return body['uploadId'] as String;
+    } on SocketException {
+      throw const ApiException(
+        'Could not upload the recording. Check your connection.',
+      );
+    } on http.ClientException {
+      throw const ApiException('Audio upload failed. Please try again.');
+    }
+  }
+
   Future<String> uploadPublicImage(File image) async {
     final sourceBytes = await image.readAsBytes();
     final decoded = img.decodeImage(sourceBytes);

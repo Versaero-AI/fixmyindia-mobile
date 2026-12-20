@@ -21,6 +21,7 @@ import 'input_validation.dart';
 import 'initiatives_screen.dart';
 import 'support_screen.dart';
 import 'government_case_screen.dart';
+import 'voice_report_screen.dart';
 
 const ink = Color(0xFF172B4D);
 const green = Color(0xFF16845B);
@@ -3772,6 +3773,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
               trailing: const Icon(Icons.chevron_right, color: green),
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const InitiativesScreen()),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Card(
+            color: Colors.white,
+            child: ListTile(
+              leading: const Icon(Icons.mic_none, color: green),
+              title: const Text(
+                'Voice report',
+                style: TextStyle(color: ink, fontWeight: FontWeight.w800),
+              ),
+              subtitle: const Text('Speak an issue and review its transcript'),
+              trailing: const Icon(Icons.chevron_right, color: green),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const VoiceReportScreen()),
               ),
             ),
           ),
