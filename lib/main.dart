@@ -23,6 +23,7 @@ import 'initiatives_screen.dart';
 import 'support_screen.dart';
 import 'government_case_screen.dart';
 import 'government_operations_screen.dart';
+import 'government_resolution_review_screen.dart';
 import 'admin_operations_screen.dart';
 import 'voice_report_screen.dart';
 import 'moderation_screen.dart';
@@ -3974,6 +3975,39 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   trailing: const Icon(Icons.chevron_right, color: green),
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(builder: (_) => const ModerationScreen()),
+                  ),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 10),
+          FutureBuilder<List<dynamic>>(
+            future: me,
+            builder: (context, snapshot) {
+              final profile =
+                  snapshot.data?.isNotEmpty == true &&
+                      snapshot.data!.first is Map
+                  ? Map<String, dynamic>.from(snapshot.data!.first as Map)
+                  : <String, dynamic>{};
+              final role = (profile['role'] ?? '').toString().toLowerCase();
+              if (!['moderator', 'admin'].contains(role))
+                return const SizedBox.shrink();
+              return Card(
+                color: const Color(0xFFE5F3EB),
+                child: ListTile(
+                  leading: const Icon(Icons.fact_check_outlined, color: green),
+                  title: const Text(
+                    'Government resolution review',
+                    style: TextStyle(color: ink, fontWeight: FontWeight.w800),
+                  ),
+                  subtitle: const Text(
+                    'Inspect private evidence and independently verify reported resolutions',
+                  ),
+                  trailing: const Icon(Icons.chevron_right, color: green),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const GovernmentResolutionReviewScreen(),
+                    ),
                   ),
                 ),
               );

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -136,6 +137,29 @@ class ApiService {
       );
     } on http.ClientException {
       throw const ApiException('Network request failed. Please try again.');
+    }
+  }
+
+  Future<Uint8List> getBytes(String path) async {
+    try {
+      final response = await _client.get(
+        _uri(path),
+        headers: await _headers(json: false),
+      );
+      if (response.statusCode == 401) unawaited(_expireSession());
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw ApiException(
+          'Could not load private evidence (${response.statusCode}).',
+          statusCode: response.statusCode,
+        );
+      }
+      return response.bodyBytes;
+    } on SocketException {
+      throw const ApiException(
+        'Could not load evidence. Check your connection.',
+      );
+    } on http.ClientException {
+      throw const ApiException('Evidence request failed. Please try again.');
     }
   }
 
