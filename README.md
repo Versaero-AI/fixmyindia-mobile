@@ -6,7 +6,7 @@ Flutter client for the FixMyIndia civic reporting platform.
 
 - OTP sign-in and secure on-device session storage.
 - Nearby and Following community feeds, comments and issue support votes.
-- Dedicated map explorer with the user's GPS marker and community report pins.
+- Dedicated map explorer plus a separate Map Ops workspace with GPS recentering, report/category search, independent map layers, zoom controls and report inspection.
 - Camera-only issue evidence capture with a visible FixMyIndia GPS/time stamp.
 - Automatic state/city detection, with a manual city switcher for browsing.
 - Anonymous reporting, KYC submission and rejected-KYC appeal workflow.
