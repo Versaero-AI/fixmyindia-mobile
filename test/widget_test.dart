@@ -54,6 +54,34 @@ void main() {
     },
   );
 
+  test(
+    'retries when reconnect is requested while a ticket request is pending',
+    () async {
+      final firstTicket = Completer<String>();
+      var ticketRequests = 0;
+      final service = RealtimeService(
+        ApiService(baseUrl: 'https://api.example.com'),
+        ticketProvider: () {
+          ticketRequests++;
+          return ticketRequests == 1
+              ? firstTicket.future
+              : Future<String>.value('retry-ticket');
+        },
+        channelConnector: (_) => throw StateError('offline'),
+      );
+
+      service.connect();
+      await Future<void>.delayed(Duration.zero);
+      await service.disconnect();
+      service.connect();
+      firstTicket.complete('stale-ticket');
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+
+      expect(ticketRequests, greaterThanOrEqualTo(2));
+      await service.dispose();
+    },
+  );
+
   testWidgets(
     'shows API setup instructions before a service endpoint is configured',
     (tester) async {

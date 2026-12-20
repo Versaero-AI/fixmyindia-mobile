@@ -106,6 +106,13 @@ class RealtimeService {
       _scheduleRetry();
     } finally {
       _connecting = false;
+      // connect() may be called again while an earlier ticket request is still
+      // pending (for example, a quick app resume after a pause). That call
+      // cannot start a second request while _connecting is true. Once the old
+      // request settles, make sure the newly requested connection is retried.
+      if (_wanted && !_disposed && _channel == null && _retryTimer == null) {
+        _scheduleRetry();
+      }
     }
   }
 
