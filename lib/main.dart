@@ -22,6 +22,7 @@ import 'initiatives_screen.dart';
 import 'support_screen.dart';
 import 'government_case_screen.dart';
 import 'voice_report_screen.dart';
+import 'moderation_screen.dart';
 
 const ink = Color(0xFF172B4D);
 const green = Color(0xFF16845B);
@@ -3743,6 +3744,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
       child: ListView(
         padding: const EdgeInsets.all(22),
         children: [
+          FutureBuilder<List<dynamic>>(
+            future: me,
+            builder: (context, snapshot) {
+              final profile =
+                  snapshot.data?.isNotEmpty == true &&
+                      snapshot.data!.first is Map
+                  ? Map<String, dynamic>.from(snapshot.data!.first as Map)
+                  : <String, dynamic>{};
+              if ((profile['role'] ?? '').toString().toLowerCase() !=
+                  'moderator') {
+                return const SizedBox.shrink();
+              }
+              return Card(
+                color: const Color(0xFFE5F3EB),
+                child: ListTile(
+                  leading: const Icon(Icons.shield_outlined, color: green),
+                  title: const Text(
+                    'Moderation queue',
+                    style: TextStyle(color: ink, fontWeight: FontWeight.w800),
+                  ),
+                  subtitle: const Text(
+                    'Review community reports and take action',
+                  ),
+                  trailing: const Icon(Icons.chevron_right, color: green),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const ModerationScreen()),
+                  ),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 10),
           Card(
             color: Colors.white,
             child: ListTile(

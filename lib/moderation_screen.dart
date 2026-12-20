@@ -1,0 +1,274 @@
+import 'package:flutter/material.dart';
+
+import 'api_service.dart';
+
+const _moderationGreen = Color(0xFF16845B);
+const _moderationInk = Color(0xFF172B4D);
+
+class ModerationScreen extends StatefulWidget {
+  const ModerationScreen({super.key});
+
+  @override
+  State<ModerationScreen> createState() => _ModerationScreenState();
+}
+
+class _ModerationScreenState extends State<ModerationScreen> {
+  late Future<List<Map<String, dynamic>>> _reports;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _load() {
+    _reports = api.get('/moderation/reports?limit=100&offset=0').then((value) {
+      if (value is! List) {
+        throw const ApiException(
+          'The moderation queue returned an invalid response.',
+        );
+      }
+      return value
+          .whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList();
+    });
+  }
+
+  Future<void> _refresh() async {
+    setState(_load);
+    await _reports;
+  }
+
+  String _label(dynamic value) => (value ?? 'Not provided').toString();
+
+  Future<void> _resolve(Map<String, dynamic> report, String action) async {
+    final note = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(action.replaceAll('_', ' ').toUpperCase()),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('This decision will be recorded in the moderation audit log.'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: note,
+              maxLength: 500,
+              minLines: 2,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                labelText: 'Moderator note (optional)',
+                hintText: 'Add context for this decision',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Confirm decision'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await api.post('/moderation/reports/${report['id']}/resolve', {
+        'action': action,
+        if (note.text.trim().isNotEmpty) 'note': note.text.trim(),
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Report resolved.')));
+      setState(_load);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      note.dispose();
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  List<Widget> _actions(Map<String, dynamic> report) {
+    final type = report['targetType'];
+    final actions = switch (type) {
+      'post' => const [
+        ('approve_post', 'Approve post', Icons.check_circle_outline),
+        ('remove_post', 'Remove post', Icons.delete_outline),
+      ],
+      'comment' => const [
+        ('remove_comment', 'Remove comment', Icons.delete_outline),
+      ],
+      'user' => const [('ban_user', 'Ban account', Icons.block)],
+      _ => const <(String, String, IconData)>[],
+    };
+    return actions
+        .map(
+          (item) => OutlinedButton.icon(
+            onPressed: _busy ? null : () => _resolve(report, item.$1),
+            icon: Icon(item.$3, size: 17),
+            label: Text(item.$2),
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text(
+        'Moderation queue',
+        style: TextStyle(fontWeight: FontWeight.w900),
+      ),
+      actions: [
+        IconButton(
+          onPressed: _busy ? null : _refresh,
+          icon: const Icon(Icons.refresh),
+        ),
+      ],
+    ),
+    body: FutureBuilder<List<Map<String, dynamic>>>(
+      future: _reports,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(
+            child: CircularProgressIndicator(color: _moderationGreen),
+          );
+        }
+        if (snapshot.hasError) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.shield_outlined,
+                    size: 42,
+                    color: _moderationGreen,
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Could not load the moderation queue',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: _moderationInk,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(snapshot.error.toString(), textAlign: TextAlign.center),
+                  TextButton(
+                    onPressed: _refresh,
+                    child: const Text('Try again'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+        final reports = snapshot.data ?? [];
+        if (reports.isEmpty) {
+          return const Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.verified_outlined,
+                  size: 48,
+                  color: _moderationGreen,
+                ),
+                SizedBox(height: 12),
+                Text(
+                  'Queue is clear',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
+                    color: _moderationInk,
+                  ),
+                ),
+                Text('There are no pending reports right now.'),
+              ],
+            ),
+          );
+        }
+        return RefreshIndicator(
+          onRefresh: _refresh,
+          child: ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: reports.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (context, index) {
+              final report = reports[index];
+              final reporter = report['reporter'] is Map
+                  ? Map<String, dynamic>.from(report['reporter'] as Map)
+                  : <String, dynamic>{};
+              return Card(
+                color: Colors.white,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${_label(report['targetType']).toUpperCase()} REPORT',
+                              style: const TextStyle(
+                                color: _moderationInk,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                          Chip(label: Text(_label(report['status']))),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Reason: ${_label(report['reasonCode'])}',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      if ((report['reasonText'] ?? '')
+                          .toString()
+                          .trim()
+                          .isNotEmpty)
+                        Text(report['reasonText'].toString()),
+                      const SizedBox(height: 8),
+                      SelectableText(
+                        'Target ID: ${_label(report['targetId'])}',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      Text(
+                        'Reported by: ${_label(reporter['displayName'])}',
+                        style: const TextStyle(
+                          color: Colors.black54,
+                          fontSize: 12,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: _actions(report),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+      },
+    ),
+  );
+}
