@@ -82,6 +82,8 @@ void main() {
     expect(reportMapPoint({'lat': '20.2', 'lng': 85}), isNull);
     expect(reportMapPoint({'lat': 91, 'lng': 85}), isNull);
     expect(reportMapPoint({'lat': 20, 'lng': 181}), isNull);
+    expect(reportMapPoint({'lat': double.nan, 'lng': 85}), isNull);
+    expect(reportMapPoint({'lat': 20, 'lng': double.infinity}), isNull);
     expect(reportMapPoint({'lat': 0, 'lng': 0}), isNull);
   });
 

@@ -1235,6 +1235,8 @@ class _MapOperationsScreenState extends State<MapOperationsScreen> {
           final categories =
               rows
                   .whereType<Map>()
+                  .map((row) => Map<String, dynamic>.from(row))
+                  .where((row) => reportMapPoint(row) != null)
                   .map((row) => (row['category'] ?? '').toString().trim())
                   .where((value) => value.isNotEmpty)
                   .toSet()
