@@ -378,12 +378,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   String? browseState;
   String? browseDistrict;
   String locationLabel = 'Detecting your location…';
+  int unreadNotifications = 0;
+  StreamSubscription<Map<String, dynamic>>? _notificationEvents;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     realtime.connect();
+    _refreshUnread();
+    _notificationEvents = realtime.events.listen((_) => _refreshUnread());
     _detectLocation();
   }
 
@@ -400,8 +404,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _notificationEvents?.cancel();
     unawaited(realtime.disconnect());
     super.dispose();
+  }
+
+  Future<void> _refreshUnread() async {
+    try {
+      final count = await api.unreadNotificationCount();
+      if (mounted) setState(() => unreadNotifications = count);
+    } catch (_) {}
   }
 
   Future<void> _signOut() async {
@@ -518,7 +530,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       onDestinationSelected: (value) => setState(() => tab = value),
       backgroundColor: Colors.white,
       indicatorColor: const Color(0xFFDDF2E7),
-      destinations: const [
+      destinations: [
         NavigationDestination(
           icon: Icon(Icons.dynamic_feed_outlined),
           selectedIcon: Icon(Icons.dynamic_feed),
@@ -535,8 +547,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           label: 'Create',
         ),
         NavigationDestination(
-          icon: Icon(Icons.forum_outlined),
-          selectedIcon: Icon(Icons.forum),
+          icon: _InboxNavIcon(count: unreadNotifications, selected: false),
+          selectedIcon: _InboxNavIcon(
+            count: unreadNotifications,
+            selected: true,
+          ),
           label: 'Inbox',
         ),
         NavigationDestination(
@@ -546,6 +561,41 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         ),
       ],
     ),
+  );
+}
+
+class _InboxNavIcon extends StatelessWidget {
+  const _InboxNavIcon({required this.count, required this.selected});
+  final int count;
+  final bool selected;
+  @override
+  Widget build(BuildContext context) => Stack(
+    clipBehavior: Clip.none,
+    children: [
+      Icon(selected ? Icons.forum : Icons.forum_outlined),
+      if (count > 0)
+        Positioned(
+          right: -9,
+          top: -7,
+          child: Container(
+            constraints: const BoxConstraints(minWidth: 17, minHeight: 17),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+            decoration: const BoxDecoration(
+              color: Color(0xFFD94848),
+              shape: BoxShape.circle,
+            ),
+            child: Text(
+              count > 99 ? '99+' : '$count',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 9,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ),
+        ),
+    ],
   );
 }
 
@@ -1324,6 +1374,17 @@ class _InboxScreenState extends State<InboxScreen>
     notifications = api.get('/notifications?limit=50&offset=0');
   }
 
+  Future<void> markAllRead() async {
+    try {
+      await api.markNotificationsRead();
+      if (mounted) setState(refresh);
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
   @override
   void dispose() {
     _realtimeSub?.cancel();
@@ -1335,18 +1396,31 @@ class _InboxScreenState extends State<InboxScreen>
   Widget build(BuildContext context) => SafeArea(
     child: Column(
       children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              'Inbox',
-              style: TextStyle(
-                color: ink,
-                fontSize: 26,
-                fontWeight: FontWeight.w900,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 12, 8),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Inbox',
+                  style: TextStyle(
+                    color: ink,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
               ),
-            ),
+              IconButton(
+                tooltip: 'Mark all notifications as read',
+                onPressed: markAllRead,
+                icon: const Icon(Icons.done_all_rounded, color: green),
+              ),
+              IconButton(
+                tooltip: 'Refresh inbox',
+                onPressed: () => setState(refresh),
+                icon: const Icon(Icons.refresh_rounded, color: ink),
+              ),
+            ],
           ),
         ),
         TabBar(
@@ -2305,6 +2379,221 @@ class _ReportScreenState extends State<ReportScreen> {
   );
 }
 
+class PublicProfileScreen extends StatefulWidget {
+  const PublicProfileScreen({super.key, required this.userId});
+  final String userId;
+  @override
+  State<PublicProfileScreen> createState() => _PublicProfileScreenState();
+}
+
+class _PublicProfileScreenState extends State<PublicProfileScreen> {
+  late Future<dynamic> profile;
+  late Future<List<dynamic>> following;
+  bool busy = false;
+  @override
+  void initState() {
+    super.initState();
+    refresh();
+  }
+
+  void refresh() {
+    profile = api.get('/users/${widget.userId}');
+    following = api
+        .get('/follow/following/me?limit=100&offset=0')
+        .then((v) => v is List ? v : <dynamic>[]);
+  }
+
+  Future<void> toggleFollow(bool isFollowing) async {
+    setState(() => busy = true);
+    try {
+      if (isFollowing) {
+        await api.unfollowUser(widget.userId);
+      } else {
+        await api.followUser(widget.userId);
+      }
+      if (mounted) setState(refresh);
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> message(String displayName) async {
+    setState(() => busy = true);
+    try {
+      final result = await api.startConversation(widget.userId);
+      if (result is! Map || result['id'] == null)
+        throw const ApiException('Could not start this conversation.');
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => ChatConversationScreen(
+            conversationId: result['id'].toString(),
+            peerId: widget.userId,
+            peerName: displayName,
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Community profile')),
+    body: FutureBuilder<dynamic>(
+      future: profile,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting)
+          return const Center(child: CircularProgressIndicator(color: green));
+        if (snapshot.hasError || snapshot.data is! Map)
+          return MessageState(
+            icon: Icons.person_off_outlined,
+            title: 'Profile unavailable',
+            message:
+                snapshot.error?.toString() ?? 'This profile cannot be viewed.',
+          );
+        final p = Map<String, dynamic>.from(snapshot.data as Map);
+        final name = (p['displayName'] ?? 'FixMyIndia member').toString();
+        return ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Container(
+              padding: const EdgeInsets.all(22),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Column(
+                children: [
+                  const CircleAvatar(
+                    radius: 38,
+                    backgroundColor: Color(0xFFDDF2E7),
+                    child: Icon(Icons.person, color: green, size: 42),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    name,
+                    style: const TextStyle(
+                      color: ink,
+                      fontSize: 21,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  Text(
+                    '@${p['username'] ?? ''}',
+                    style: const TextStyle(color: Color(0xFF667085)),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    (p['bio'] ?? 'A member of the FixMyIndia community.')
+                        .toString(),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Color(0xFF667085)),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      _PublicStat(
+                        label: 'Reports',
+                        value: p['_count'] is Map ? p['_count']['posts'] : 0,
+                      ),
+                      const SizedBox(width: 28),
+                      _PublicStat(
+                        label: 'Followers',
+                        value: p['_count'] is Map
+                            ? p['_count']['followers']
+                            : 0,
+                      ),
+                      const SizedBox(width: 28),
+                      _PublicStat(
+                        label: 'Following',
+                        value: p['_count'] is Map
+                            ? p['_count']['following']
+                            : 0,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            FutureBuilder<List<dynamic>>(
+              future: following,
+              builder: (context, f) {
+                final isFollowing = (f.data ?? []).whereType<Map>().any(
+                  (row) => row['id'] == widget.userId,
+                );
+                return Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: busy
+                            ? null
+                            : () => toggleFollow(isFollowing),
+                        icon: Icon(
+                          isFollowing
+                              ? Icons.person_remove_outlined
+                              : Icons.person_add_alt_1,
+                        ),
+                        label: Text(isFollowing ? 'Following' : 'Follow'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: busy ? null : () => message(name),
+                        icon: const Icon(Icons.lock_outline),
+                        label: const Text('Message'),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+class _PublicStat extends StatelessWidget {
+  const _PublicStat({required this.label, required this.value});
+  final String label;
+  final dynamic value;
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Text(
+        (value ?? 0).toString(),
+        style: const TextStyle(
+          color: ink,
+          fontWeight: FontWeight.w900,
+          fontSize: 19,
+        ),
+      ),
+      Text(
+        label,
+        style: const TextStyle(
+          color: green,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    ],
+  );
+}
+
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key, required this.onSignOut});
   final Future<void> Function() onSignOut;
@@ -2332,6 +2621,101 @@ class _ProfileScreenState extends State<ProfileScreen> {
     following = api
         .get('/follow/following/me?limit=100&offset=0')
         .then((v) => v is List ? v : <dynamic>[]);
+  }
+
+  Future<void> editProfile() async {
+    try {
+      final current = await api.get('/users/me');
+      if (!mounted || current is! Map) return;
+      final displayName = TextEditingController(
+        text: (current['displayName'] ?? '').toString(),
+      );
+      final username = TextEditingController(
+        text: (current['username'] ?? '').toString(),
+      );
+      final bio = TextEditingController(
+        text: (current['bio'] ?? '').toString(),
+      );
+      var visibility = (current['profileVisibility'] ?? 'public').toString();
+      final saved = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, updateDialog) => AlertDialog(
+            title: const Text('Edit your profile'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: displayName,
+                    maxLength: 60,
+                    decoration: const InputDecoration(
+                      labelText: 'Display name',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: username,
+                    maxLength: 20,
+                    decoration: const InputDecoration(labelText: 'Username'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: bio,
+                    maxLength: 240,
+                    minLines: 2,
+                    maxLines: 4,
+                    decoration: const InputDecoration(labelText: 'About you'),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    value: visibility,
+                    decoration: const InputDecoration(
+                      labelText: 'Profile visibility',
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'public', child: Text('Public')),
+                      DropdownMenuItem(
+                        value: 'private',
+                        child: Text('Private'),
+                      ),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) updateDialog(() => visibility = value);
+                    },
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Save changes'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (saved != true) return;
+      await api.updateProfile({
+        'displayName': displayName.text.trim(),
+        'username': username.text.trim().toLowerCase(),
+        'bio': bio.text.trim(),
+        'profileVisibility': visibility,
+      });
+      if (!mounted) return;
+      setState(refresh);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Profile updated')));
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+    }
   }
 
   void showPeople(String title, Future<List<dynamic>> future) {
@@ -2377,6 +2761,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           leading: const CircleAvatar(
                             child: Icon(Icons.person),
                           ),
+                          onTap: p['id'] is String
+                              ? () => Navigator.of(this.context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => PublicProfileScreen(
+                                      userId: p['id'] as String,
+                                    ),
+                                  ),
+                                )
+                              : null,
                           title: Text(
                             (p['displayName'] ?? 'FixMyIndia member')
                                 .toString(),
@@ -2515,6 +2908,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ],
           ),
           const SizedBox(height: 14),
+          Card(
+            color: Colors.white,
+            child: ListTile(
+              leading: const Icon(Icons.edit_outlined, color: green),
+              title: const Text('Edit profile'),
+              subtitle: const Text(
+                'Update your name, username, bio and visibility.',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: editProfile,
+            ),
+          ),
           Card(
             color: Colors.white,
             child: ListTile(

@@ -38,11 +38,10 @@ class ApiService {
   Future<void> logout() => _secureStorage.delete(key: _tokenKey);
 
   Uri _uri(String path) {
-    if (!isConfigured) {
+    if (!isConfigured)
       throw const ApiException(
         'The API address has not been configured for this build.',
       );
-    }
     final normalizedBase = baseUrl.endsWith('/')
         ? baseUrl.substring(0, baseUrl.length - 1)
         : baseUrl;
@@ -53,14 +52,12 @@ class ApiService {
     final headers = <String, String>{};
     if (json) headers['Content-Type'] = 'application/json';
     final token = await readToken();
-    if (token != null && token.isNotEmpty) {
+    if (token != null && token.isNotEmpty)
       headers['Authorization'] = 'Bearer $token';
-    }
     return headers;
   }
 
   dynamic _decode(http.Response response) => decodeResponse(response);
-
   static dynamic decodeResponse(http.Response response) {
     dynamic body;
     try {
@@ -79,8 +76,7 @@ class ApiService {
 
   Future<dynamic> get(String path) async {
     try {
-      final response = await _client.get(_uri(path), headers: await _headers());
-      return _decode(response);
+      return _decode(await _client.get(_uri(path), headers: await _headers()));
     } on SocketException {
       throw const ApiException(
         'Could not reach FixMyIndia. Check your connection.',
@@ -92,12 +88,13 @@ class ApiService {
 
   Future<dynamic> post(String path, Map<String, dynamic> payload) async {
     try {
-      final response = await _client.post(
-        _uri(path),
-        headers: await _headers(),
-        body: jsonEncode(payload),
+      return _decode(
+        await _client.post(
+          _uri(path),
+          headers: await _headers(),
+          body: jsonEncode(payload),
+        ),
       );
-      return _decode(response);
     } on SocketException {
       throw const ApiException(
         'Could not reach FixMyIndia. Check your connection.',
@@ -107,27 +104,77 @@ class ApiService {
     }
   }
 
+  Future<dynamic> patch(String path, Map<String, dynamic> payload) async {
+    try {
+      return _decode(
+        await _client.patch(
+          _uri(path),
+          headers: await _headers(),
+          body: jsonEncode(payload),
+        ),
+      );
+    } on SocketException {
+      throw const ApiException(
+        'Could not reach FixMyIndia. Check your connection.',
+      );
+    } on http.ClientException {
+      throw const ApiException('Network request failed. Please try again.');
+    }
+  }
+
+  Future<dynamic> delete(String path) async {
+    try {
+      return _decode(
+        await _client.delete(_uri(path), headers: await _headers()),
+      );
+    } on SocketException {
+      throw const ApiException(
+        'Could not reach FixMyIndia. Check your connection.',
+      );
+    } on http.ClientException {
+      throw const ApiException('Network request failed. Please try again.');
+    }
+  }
+
+  Future<int> unreadNotificationCount() async {
+    final value = await get('/notifications/count');
+    return value is Map && value['unread'] is num
+        ? (value['unread'] as num).toInt()
+        : 0;
+  }
+
+  Future<void> markNotificationsRead([List<String>? ids]) async {
+    await post(
+      '/notifications/mark-read',
+      ids == null ? const {} : {'ids': ids},
+    );
+  }
+
+  Future<void> followUser(String userId) async =>
+      post('/follow/$userId', const {});
+  Future<void> unfollowUser(String userId) async => delete('/follow/$userId');
+  Future<dynamic> updateProfile(Map<String, dynamic> changes) =>
+      patch('/users/me', changes);
+  Future<dynamic> startConversation(String userId) =>
+      post('/chat/conversations', {'userId': userId});
+
   Future<String> requestWebSocketTicket() async {
     final result = await post('/users/ws-ticket', const {});
-    if (result is! Map || result['ticket'] is! String) {
+    if (result is! Map || result['ticket'] is! String)
       throw const ApiException(
         'The realtime service returned an invalid ticket.',
       );
-    }
     return result['ticket'] as String;
   }
 
-  Future<void> requestOtp(String phone) async {
-    await post('/auth/request-otp', {'phone': phone});
-  }
-
+  Future<void> requestOtp(String phone) async =>
+      post('/auth/request-otp', {'phone': phone});
   Future<Map<String, dynamic>> verifyOtp(String phone, String otp) async {
     final result = await post('/auth/verify-otp', {'phone': phone, 'otp': otp});
-    if (result is! Map<String, dynamic> || result['token'] is! String) {
+    if (result is! Map<String, dynamic> || result['token'] is! String)
       throw const ApiException(
         'The server returned an invalid login response.',
       );
-    }
     await saveToken(result['token'] as String);
     return result;
   }
@@ -171,8 +218,9 @@ class ApiService {
     });
     request.files.add(await http.MultipartFile.fromPath('file', document.path));
     try {
-      final response = await http.Response.fromStream(await request.send());
-      final body = _decode(response);
+      final body = _decode(
+        await http.Response.fromStream(await request.send()),
+      );
       if (body is! Map<String, dynamic>)
         throw const ApiException('Invalid KYC response.');
       return body;
@@ -182,16 +230,12 @@ class ApiService {
   }
 
   Future<String> uploadPublicImage(File image) async {
-    // Gallery providers can return PNG/WebP or platform-specific source files.
-    // Normalise the pixels to a real JPEG before upload so the backend's strict
-    // MIME, extension and magic-byte checks all agree. Metadata is not copied.
     final sourceBytes = await image.readAsBytes();
     final decoded = img.decodeImage(sourceBytes);
-    if (decoded == null) {
+    if (decoded == null)
       throw const ApiException(
         'This photo format could not be read. Choose a JPG or PNG photo.',
       );
-    }
     final bounded = decoded.width > 1800 || decoded.height > 1800
         ? img.copyResize(
             decoded,
@@ -210,12 +254,10 @@ class ApiService {
       http.MultipartFile.fromBytes('file', jpegBytes, filename: 'report.jpg'),
     );
     try {
-      final streamed = await request.send();
-      final response = await http.Response.fromStream(streamed);
+      final response = await http.Response.fromStream(await request.send());
       final body = _decode(response);
-      if (body is! Map || body['path'] is! String) {
+      if (body is! Map || body['path'] is! String)
         throw const ApiException('The image upload response was incomplete.');
-      }
       return body['path'] as String;
     } on SocketException {
       throw const ApiException(
@@ -235,18 +277,16 @@ class ApiService {
     required String state,
     required String district,
     required bool anonymous,
-  }) {
-    return post('/posts', {
-      'imageUrl': imageUrl,
-      'description': description,
-      'category': category,
-      'lat': latitude,
-      'lng': longitude,
-      'state': state,
-      'district': district,
-      'isAnonymous': anonymous,
-    });
-  }
+  }) => post('/posts', {
+    'imageUrl': imageUrl,
+    'description': description,
+    'category': category,
+    'lat': latitude,
+    'lng': longitude,
+    'state': state,
+    'district': district,
+    'isAnonymous': anonymous,
+  });
 }
 
 final api = ApiService();
