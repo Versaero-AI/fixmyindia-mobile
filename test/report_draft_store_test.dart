@@ -32,6 +32,7 @@ void main() {
       district: 'Nayagarh',
       anonymous: true,
       clientRequestId: '00000000-0000-4000-8000-000000000001',
+      submissionPending: true,
       voiceSubmissionId: 'voice-1',
       uploadedPublicPath: '/files/already-uploaded.jpg',
     );
@@ -47,8 +48,27 @@ void main() {
     expect(draft.anonymous, isTrue);
     expect(draft.voiceSubmissionId, 'voice-1');
     expect(draft.clientRequestId, '00000000-0000-4000-8000-000000000001');
+    expect(draft.submissionPending, isTrue);
     expect(draft.uploadedPublicPath, '/files/already-uploaded.jpg');
     expect(await File(draft.imagePath).exists(), isTrue);
+  });
+
+  test('ordinary saved drafts are not marked for submission replay', () async {
+    await store.save(
+      category: 'Water',
+      description: 'A saved draft only',
+      image: image,
+      latitude: 20,
+      longitude: 85,
+      state: 'Odisha',
+      district: 'Puri',
+      anonymous: true,
+      clientRequestId: '00000000-0000-4000-8000-000000000003',
+    );
+
+    final draft = await store.load();
+    expect(draft, isNotNull);
+    expect(draft!.submissionPending, isFalse);
   });
 
   test('returns null when no draft exists', () async {

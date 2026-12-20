@@ -3017,6 +3017,7 @@ class _ReportScreenState extends State<ReportScreen> {
   String? _uploadedImagePath;
   String? _draftVoiceSubmissionId;
   bool _draftAvailable = false;
+  bool _draftSubmissionPending = false;
   bool _draftBusy = false;
   Position? capturedPosition;
   bool anonymous = true;
@@ -3037,7 +3038,12 @@ class _ReportScreenState extends State<ReportScreen> {
 
   Future<void> _checkSavedDraft() async {
     final draft = await _draftStore.load();
-    if (mounted) setState(() => _draftAvailable = draft != null);
+    if (mounted) {
+      setState(() {
+        _draftAvailable = draft != null;
+        _draftSubmissionPending = draft?.submissionPending ?? false;
+      });
+    }
   }
 
   Future<void> _saveDraft() async {
@@ -3067,7 +3073,10 @@ class _ReportScreenState extends State<ReportScreen> {
         uploadedPublicPath: _uploadedImagePath,
       );
       if (!mounted) return;
-      setState(() => _draftAvailable = true);
+      setState(() {
+        _draftAvailable = true;
+        _draftSubmissionPending = false;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Report draft saved securely on this device.'),
@@ -3113,6 +3122,7 @@ class _ReportScreenState extends State<ReportScreen> {
             ? draft.clientRequestId
             : _uuid.v4();
         _uploadedImagePath = draft.uploadedPublicPath;
+        _draftSubmissionPending = draft.submissionPending;
         _draftAvailable = false;
         error = null;
       });
@@ -3269,6 +3279,7 @@ class _ReportScreenState extends State<ReportScreen> {
       capturedPosition = null;
       anonymous = true;
       _draftAvailable = false;
+      _draftSubmissionPending = false;
       _draftVoiceSubmissionId = null;
       _clientRequestId = _uuid.v4();
     });
@@ -3289,16 +3300,8 @@ class _ReportScreenState extends State<ReportScreen> {
     });
     try {
       final position = capturedPosition!;
-      // Resolve an earlier ambiguous attempt before uploading evidence again.
-      // This is especially important after restoring a saved draft on restart.
-      final alreadySubmitted = await api.findIssueSubmission(_clientRequestId);
-      if (alreadySubmitted != null) {
-        await _completeSubmission();
-        return;
-      }
-      // Persist the client request ID and report details before any network
-      // operation. If the app is killed after the server commits, restoring
-      // this draft replays the same idempotency key instead of duplicating it.
+      // Persist the explicit submit intent before the first network operation.
+      // A restart or lost connection can then surface this as a pending action.
       await _draftStore.save(
         category: category.text.trim(),
         description: description.text.trim(),
@@ -3309,9 +3312,17 @@ class _ReportScreenState extends State<ReportScreen> {
         district: capturedDistrict,
         anonymous: anonymous,
         clientRequestId: _clientRequestId,
+        submissionPending: true,
         voiceSubmissionId: _draftVoiceSubmissionId,
         uploadedPublicPath: _uploadedImagePath,
       );
+      // Resolve an earlier ambiguous attempt before uploading evidence again.
+      // This is especially important after restoring a saved draft on restart.
+      final alreadySubmitted = await api.findIssueSubmission(_clientRequestId);
+      if (alreadySubmitted != null) {
+        await _completeSubmission();
+        return;
+      }
       // Preserve the successful upload path if post creation fails. A retry
       // then submits the same evidence instead of uploading duplicate files.
       final path = _uploadedImagePath ??= await api.uploadPublicImage(
@@ -3328,6 +3339,7 @@ class _ReportScreenState extends State<ReportScreen> {
         district: capturedDistrict,
         anonymous: anonymous,
         clientRequestId: _clientRequestId,
+        submissionPending: true,
         voiceSubmissionId: _draftVoiceSubmissionId,
         uploadedPublicPath: path,
       );
@@ -3522,7 +3534,11 @@ class _ReportScreenState extends State<ReportScreen> {
             child: TextButton.icon(
               onPressed: busy || _draftBusy ? null : _restoreDraft,
               icon: const Icon(Icons.restore_rounded),
-              label: const Text('Restore saved draft'),
+              label: Text(
+                _draftSubmissionPending
+                    ? 'Resume pending report submission'
+                    : 'Restore saved draft',
+              ),
             ),
           ),
         OutlinedButton.icon(

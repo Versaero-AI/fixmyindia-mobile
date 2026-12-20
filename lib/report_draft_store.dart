@@ -14,6 +14,7 @@ class ReportDraft {
     required this.district,
     required this.anonymous,
     required this.clientRequestId,
+    this.submissionPending = false,
     this.voiceSubmissionId,
     this.uploadedPublicPath,
   });
@@ -27,6 +28,7 @@ class ReportDraft {
   final String district;
   final bool anonymous;
   final String clientRequestId;
+  final bool submissionPending;
   final String? voiceSubmissionId;
   final String? uploadedPublicPath;
 
@@ -41,6 +43,7 @@ class ReportDraft {
     'district': district,
     'anonymous': anonymous,
     'clientRequestId': clientRequestId,
+    'submissionPending': submissionPending,
     if (voiceSubmissionId != null) 'voiceSubmissionId': voiceSubmissionId,
     if (uploadedPublicPath != null) 'uploadedPublicPath': uploadedPublicPath,
   };
@@ -74,6 +77,7 @@ class ReportDraftStore {
     required String district,
     required bool anonymous,
     required String clientRequestId,
+    bool submissionPending = false,
     String? voiceSubmissionId,
     String? uploadedPublicPath,
   }) async {
@@ -100,6 +104,7 @@ class ReportDraftStore {
       district: district,
       anonymous: anonymous,
       clientRequestId: clientRequestId,
+      submissionPending: submissionPending,
       voiceSubmissionId: voiceSubmissionId,
       uploadedPublicPath: uploadedPublicPath,
     );
@@ -150,6 +155,7 @@ class ReportDraftStore {
         clientRequestId: decoded['clientRequestId'] is String
             ? decoded['clientRequestId'] as String
             : '',
+        submissionPending: decoded['submissionPending'] == true,
         uploadedPublicPath: decoded['uploadedPublicPath'] is String
             ? decoded['uploadedPublicPath'] as String
             : null,
