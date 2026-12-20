@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import 'package:image/image.dart' as img;
 
 class ApiException implements Exception {
   const ApiException(this.message, {this.statusCode});
@@ -128,12 +129,33 @@ class ApiService {
   }
 
   Future<String> uploadPublicImage(File image) async {
+    // Gallery providers can return PNG/WebP or platform-specific source files.
+    // Normalise the pixels to a real JPEG before upload so the backend's strict
+    // MIME, extension and magic-byte checks all agree. Metadata is not copied.
+    final sourceBytes = await image.readAsBytes();
+    final decoded = img.decodeImage(sourceBytes);
+    if (decoded == null) {
+      throw const ApiException(
+        'This photo format could not be read. Choose a JPG or PNG photo.',
+      );
+    }
+    final bounded = decoded.width > 1800 || decoded.height > 1800
+        ? img.copyResize(
+            decoded,
+            width: decoded.width >= decoded.height ? 1800 : null,
+            height: decoded.height > decoded.width ? 1800 : null,
+            interpolation: img.Interpolation.average,
+          )
+        : decoded;
+    final jpegBytes = img.encodeJpg(bounded, quality: 86);
     final request = http.MultipartRequest(
       'POST',
       _uri('/storage/upload?visibility=public'),
     );
     request.headers.addAll(await _headers(json: false));
-    request.files.add(await http.MultipartFile.fromPath('file', image.path));
+    request.files.add(
+      http.MultipartFile.fromBytes('file', jpegBytes, filename: 'report.jpg'),
+    );
     try {
       final streamed = await request.send();
       final response = await http.Response.fromStream(streamed);
