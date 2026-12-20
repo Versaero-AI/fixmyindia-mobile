@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'api_service.dart';
 import 'initiative_management_screen.dart';
+import 'incoming_contribution_claims_screen.dart';
 
 const _orgGreen = Color(0xFF16845B);
 const _orgInk = Color(0xFF172B4D);
@@ -317,6 +318,16 @@ class _OrganizationManagementScreenState
                 ),
               ),
               const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const IncomingContributionClaimsScreen(),
+                  ),
+                ),
+                icon: const Icon(Icons.fact_check_outlined),
+                label: const Text('Review incoming contribution claims'),
+              ),
+              const SizedBox(height: 12),
               if (rows.isEmpty)
                 const Card(
                   child: Padding(
