@@ -756,11 +756,18 @@ class _InitiativeDetailManagementScreenState
               ...contributions.map(
                 (claim) => Card(
                   child: ListTile(
+                    isThreeLine: (claim['responseNote'] ?? '')
+                        .toString()
+                        .isNotEmpty,
                     title: Text(
                       (claim['contributorName'] ?? 'Contributor').toString(),
                     ),
                     subtitle: Text(
-                      '${(claim['role'] ?? '').toString().replaceAll('_', ' ')} • ${claim['status'] ?? 'claimed'} • ${claim['evidenceCount'] ?? 0} evidence file(s)',
+                      [
+                        '${(claim['role'] ?? '').toString().replaceAll('_', ' ')} • ${claim['status'] ?? 'claimed'} • ${claim['evidenceCount'] ?? 0} evidence file(s)',
+                        if ((claim['responseNote'] ?? '').toString().isNotEmpty)
+                          'Partner response: ${claim['responseNote']}',
+                      ].join('\n'),
                     ),
                     trailing: claim['status'] == 'claimed'
                         ? IconButton(
