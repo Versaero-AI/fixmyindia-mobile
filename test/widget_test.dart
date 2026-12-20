@@ -7,6 +7,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'package:fixmyindia_mobile/api_service.dart';
 import 'package:fixmyindia_mobile/main.dart';
+import 'package:fixmyindia_mobile/input_validation.dart';
 import 'package:fixmyindia_mobile/realtime_service.dart';
 
 class _TestWebSocketSink implements WebSocketSink {
@@ -75,6 +76,23 @@ class _PagedPostsClient extends http.BaseClient {
 }
 
 void main() {
+  test('Indian mobile validation accepts only ten-digit mobile numbers', () {
+    expect(isValidIndianMobile('9876543210'), isTrue);
+    expect(isValidIndianMobile(' 9876543210 '), isTrue);
+    expect(isValidIndianMobile('5876543210'), isFalse);
+    expect(isValidIndianMobile('987654321'), isFalse);
+    expect(isValidIndianMobile('98765432100'), isFalse);
+    expect(isValidIndianMobile('abcdefghij'), isFalse);
+  });
+
+  test('OTP validation requires exactly six digits', () {
+    expect(isValidOtp('123456'), isTrue);
+    expect(isValidOtp(' 123456 '), isTrue);
+    expect(isValidOtp('12345'), isFalse);
+    expect(isValidOtp('1234567'), isFalse);
+    expect(isValidOtp('12a456'), isFalse);
+  });
+
   test(
     'realtime does not open a socket when disconnected during ticket request',
     () async {

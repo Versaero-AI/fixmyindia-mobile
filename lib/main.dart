@@ -4,6 +4,7 @@ import 'dart:async';
 // ignore_for_file: deprecated_member_use
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geocoding/geocoding.dart';
@@ -16,6 +17,7 @@ import 'api_service.dart';
 import 'chat_crypto.dart';
 import 'realtime_service.dart';
 import 'push_service.dart';
+import 'input_validation.dart';
 
 const ink = Color(0xFF172B4D);
 const green = Color(0xFF16845B);
@@ -218,7 +220,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> requestCode() async {
-    if (phone.text.trim().length < 10) {
+    if (!isValidIndianMobile(phone.text)) {
       setState(() => error = 'Enter a valid 10-digit mobile number.');
       return;
     }
@@ -237,7 +239,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> verifyCode() async {
-    if (otp.text.trim().length < 4) {
+    if (!isValidOtp(otp.text)) {
       setState(() => error = 'Enter the verification code.');
       return;
     }
@@ -302,6 +304,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   enabled: !requested && !busy,
                   keyboardType: TextInputType.phone,
                   maxLength: 10,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   decoration: const InputDecoration(
                     labelText: 'Mobile number',
                     prefixText: '+91  ',
@@ -315,6 +318,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     controller: otp,
                     keyboardType: TextInputType.number,
                     maxLength: 6,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                     decoration: const InputDecoration(
                       labelText: 'One-time password',
                       prefixIcon: Icon(Icons.lock_outline),
