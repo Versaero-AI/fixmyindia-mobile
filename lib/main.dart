@@ -20,6 +20,7 @@ import 'push_service.dart';
 import 'input_validation.dart';
 import 'initiatives_screen.dart';
 import 'support_screen.dart';
+import 'government_case_screen.dart';
 
 const ink = Color(0xFF172B4D);
 const green = Color(0xFF16845B);
@@ -2662,6 +2663,22 @@ class IssueCard extends StatelessWidget {
                             ),
                       icon: const Icon(Icons.mode_comment_outlined, size: 17),
                       label: Text('Comment · $comments'),
+                    ),
+                    const SizedBox(width: 2),
+                    TextButton.icon(
+                      onPressed: post['id'] is! String
+                          ? null
+                          : () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    GovernmentCaseScreen(post: post),
+                              ),
+                            ),
+                      icon: const Icon(
+                        Icons.account_balance_outlined,
+                        size: 17,
+                      ),
+                      label: const Text('Govt. status'),
                     ),
                   ],
                 ),
