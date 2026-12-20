@@ -28,6 +28,9 @@ class PushService {
   String? _deviceId;
   bool _initialized = false;
   bool _available = false;
+  int _generation = 0;
+  Future<bool>? _initializing;
+  Future<void>? _tokenSync;
 
   Stream<bool> get events => _events.stream;
   bool get isConfigured =>
@@ -36,9 +39,45 @@ class PushService {
       _senderId.isNotEmpty &&
       _projectId.isNotEmpty;
 
-  Future<bool> initialize() async {
-    if (_initialized) return _available;
-    _initialized = true;
+  Future<bool> initialize() {
+    if (_initialized) {
+      return _syncCurrentToken(_generation).then((_) => _available);
+    }
+    final pending = _initializing;
+    if (pending != null) return pending;
+    final generation = _generation;
+    final task = _initialize(generation);
+    _initializing = task;
+    return task.whenComplete(() {
+      if (identical(_initializing, task)) _initializing = null;
+    });
+  }
+
+  bool _isCurrent(int generation) => generation == _generation;
+
+  Future<void> _syncCurrentToken(int generation) {
+    final pending = _tokenSync;
+    if (pending != null) return pending;
+    final task = _readAndRegisterCurrentToken(generation);
+    _tokenSync = task;
+    return task.whenComplete(() {
+      if (identical(_tokenSync, task)) _tokenSync = null;
+    });
+  }
+
+  Future<void> _readAndRegisterCurrentToken(int generation) async {
+    if (!_isCurrent(generation) || _deviceId == null) return;
+    try {
+      final token = await FirebaseMessaging.instance.getToken();
+      if (_isCurrent(generation) && token != null && token.isNotEmpty) {
+        await _registerToken(token, generation);
+      }
+    } catch (_) {
+      // A later app-resume initialization retries transient token failures.
+    }
+  }
+
+  Future<bool> _initialize(int generation) async {
     if (!isConfigured) return false;
     try {
       if (Firebase.apps.isEmpty) {
@@ -57,25 +96,35 @@ class PushService {
         badge: true,
         sound: true,
       );
+      if (!_isCurrent(generation)) return false;
       final profile = await api.get('/users/me');
+      if (!_isCurrent(generation)) return false;
       if (profile is! Map || profile['id'] is! String) {
-        _initialized = false;
         return false;
       }
       final userId = profile['id'] as String;
       final storageKey = 'fixmyindia_device_id_$userId';
       _deviceId = await _storage.read(key: storageKey);
+      if (!_isCurrent(generation)) return false;
       if (_deviceId == null || _deviceId!.isEmpty) {
         _deviceId = _uuid.v4();
         await _storage.write(key: storageKey, value: _deviceId);
       }
-      await _registerDevice();
+      if (!_isCurrent(generation)) return false;
+      await _registerDevice(generation);
+      if (!_isCurrent(generation)) return false;
       final token = await FirebaseMessaging.instance.getToken();
-      if (token != null && token.isNotEmpty) await _registerToken(token);
+      if (!_isCurrent(generation)) return false;
+      if (token != null && token.isNotEmpty) {
+        await _registerToken(token, generation);
+      }
+      if (!_isCurrent(generation)) return false;
       _tokenSubscription = FirebaseMessaging.instance.onTokenRefresh.listen((
         token,
       ) {
-        unawaited(_registerToken(token));
+        if (_isCurrent(generation)) {
+          unawaited(_registerToken(token, generation));
+        }
       });
       _messageSubscription = FirebaseMessaging.onMessage.listen(
         (_) => _events.add(false),
@@ -85,19 +134,24 @@ class PushService {
       );
       final initial = await FirebaseMessaging.instance.getInitialMessage();
       if (initial != null) _events.add(true);
+      if (!_isCurrent(generation)) return false;
+      _initialized = true;
       _available = true;
       return true;
     } catch (_) {
       // Missing platform services/credentials must never prevent the core app
       // from starting. Retry a configured integration on the next resume.
-      _initialized = false;
+      if (_isCurrent(generation)) {
+        _initialized = false;
+        _available = false;
+      }
       return false;
     }
   }
 
-  Future<void> _registerDevice() async {
+  Future<void> _registerDevice(int generation) async {
     final id = _deviceId;
-    if (id == null) return;
+    if (id == null || !_isCurrent(generation)) return;
     await api.post('/devices/register', {
       'deviceId': id,
       'clientId': 'fixmyindia-mobile',
@@ -114,9 +168,9 @@ class PushService {
     });
   }
 
-  Future<void> _registerToken(String token) async {
+  Future<void> _registerToken(String token, int generation) async {
     final id = _deviceId;
-    if (id == null || token.isEmpty) return;
+    if (id == null || token.isEmpty || !_isCurrent(generation)) return;
     try {
       await api.post('/devices/push-token', {
         'deviceId': id,
@@ -127,17 +181,26 @@ class PushService {
   }
 
   Future<void> unregister() async {
+    // Invalidate every pending initialization/token-refresh callback first.
+    _generation++;
     final id = _deviceId;
-    if (id == null) return;
-    try {
-      await api.post('/devices/unregister', {'deviceId': id});
-    } catch (_) {}
+    final pending = _initializing;
+    if (pending != null) {
+      try {
+        await pending;
+      } catch (_) {}
+    }
     await _tokenSubscription?.cancel();
     _tokenSubscription = null;
     await _messageSubscription?.cancel();
     _messageSubscription = null;
     await _openedSubscription?.cancel();
     _openedSubscription = null;
+    if (id != null) {
+      try {
+        await api.post('/devices/unregister', {'deviceId': id});
+      } catch (_) {}
+    }
     _deviceId = null;
     _initialized = false;
     _available = false;
