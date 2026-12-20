@@ -3314,7 +3314,10 @@ class _ReportScreenState extends State<ReportScreen> {
       );
       // Preserve the successful upload path if post creation fails. A retry
       // then submits the same evidence instead of uploading duplicate files.
-      final path = _uploadedImagePath ??= await api.uploadPublicImage(image!);
+      final path = _uploadedImagePath ??= await api.uploadPublicImage(
+        image!,
+        uploadRequestId: _clientRequestId,
+      );
       await _draftStore.save(
         category: category.text.trim(),
         description: description.text.trim(),

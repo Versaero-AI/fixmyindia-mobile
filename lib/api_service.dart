@@ -404,7 +404,10 @@ class ApiService {
     }
   }
 
-  Future<String> uploadPublicImage(File image) async {
+  Future<String> uploadPublicImage(
+    File image, {
+    required String uploadRequestId,
+  }) async {
     final sourceBytes = await image.readAsBytes();
     final decoded = img.decodeImage(sourceBytes);
     if (decoded == null)
@@ -422,7 +425,9 @@ class ApiService {
     final jpegBytes = img.encodeJpg(bounded, quality: 86);
     final request = http.MultipartRequest(
       'POST',
-      _uri('/storage/upload?visibility=public'),
+      _uri(
+        '/storage/upload?visibility=public&uploadRequestId=${Uri.encodeQueryComponent(uploadRequestId)}',
+      ),
     );
     request.headers.addAll(await _headers(json: false));
     request.files.add(
