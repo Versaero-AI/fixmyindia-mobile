@@ -14,6 +14,28 @@ class FeedCache {
   static const int maxRecords = 150;
   static const int maxBytes = 2 * 1024 * 1024;
 
+  static List<Map<String, dynamic>> deltaFallbackForLocation(
+    List<Map<String, dynamic>> rows, {
+    String? state,
+    String? district,
+  }) {
+    bool matches(String? requested, dynamic actual) {
+      final target = requested?.trim().toLowerCase() ?? '';
+      return target.isEmpty ||
+          actual?.toString().trim().toLowerCase() == target;
+    }
+
+    return rows
+        .where(
+          (row) =>
+              (row['status'] == null || row['status'] == 'active') &&
+              matches(state, row['state']) &&
+              matches(district, row['district']),
+        )
+        .take(50)
+        .toList();
+  }
+
   int _stableHash(String value) {
     var hash = 0x811c9dc5;
     for (final unit in value.codeUnits) {
@@ -48,7 +70,8 @@ class FeedCache {
       await file.parent.create(recursive: true);
       final temporary = File('${file.path}.tmp');
       await temporary.writeAsString(encoded, flush: true);
-      if (await file.exists()) await file.delete();
+      // Rename directly over the old cache so a process interruption cannot
+      // leave the feed without either the previous or replacement snapshot.
       await temporary.rename(file.path);
     } catch (_) {
       // Cache failures must never turn a successful network request into error.

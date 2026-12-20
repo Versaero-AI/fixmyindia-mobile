@@ -65,6 +65,53 @@ void main() {
     final restored = await cache.load();
     expect(restored, hasLength(FeedCache.maxRecords));
   });
+
+  test('delta fallback is active-only and respects selected location', () {
+    final rows = [
+      {
+        'id': 'p1',
+        'state': 'Odisha',
+        'district': 'Nayagarh',
+        'status': 'active',
+      },
+      {
+        'id': 'p2',
+        'state': 'Odisha',
+        'district': 'Khordha',
+        'status': 'active',
+      },
+      {
+        'id': 'p3',
+        'state': 'Odisha',
+        'district': 'Nayagarh',
+        'status': 'removed',
+      },
+    ];
+
+    final fallback = FeedCache.deltaFallbackForLocation(
+      rows,
+      state: ' odisha ',
+      district: 'NAYAGARH',
+    );
+
+    expect(fallback.map((row) => row['id']), ['p1']);
+  });
+
+  test(
+    'replacing an existing feed snapshot keeps the new cache readable',
+    () async {
+      await cache.save([
+        {'id': 'old'},
+      ], state: 'Odisha');
+      await cache.save([
+        {'id': 'new'},
+      ], state: 'Odisha');
+
+      expect(await cache.load(state: 'Odisha'), [
+        {'id': 'new'},
+      ]);
+    },
+  );
 }
 
 int _hashForTest(String value) {

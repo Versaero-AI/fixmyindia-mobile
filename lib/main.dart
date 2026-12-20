@@ -778,6 +778,17 @@ class _FeedScreenState extends State<FeedScreen> {
         if (mounted) setState(() => _showingCachedFeed = true);
         return cached;
       }
+      final store = await DeltaSyncStore.forCurrentAccount();
+      final synced = await store?.readRows('posts') ?? [];
+      final deltaFallback = FeedCache.deltaFallbackForLocation(
+        synced,
+        state: widget.stateName,
+        district: widget.districtName,
+      );
+      if (deltaFallback.isNotEmpty) {
+        if (mounted) setState(() => _showingCachedFeed = true);
+        return deltaFallback;
+      }
       rethrow;
     }
   }
