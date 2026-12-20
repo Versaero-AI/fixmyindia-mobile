@@ -8,6 +8,15 @@ import 'package:fixmyindia_mobile/api_service.dart';
 import 'package:fixmyindia_mobile/main.dart';
 import 'package:fixmyindia_mobile/realtime_service.dart';
 
+class _UnauthorizedClient extends http.BaseClient {
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async =>
+      http.StreamedResponse(
+        Stream.value(utf8.encode('{"error":"Session expired"}')),
+        401,
+      );
+}
+
 class _PagedPostsClient extends http.BaseClient {
   final requestedOffsets = <int>[];
 
@@ -135,6 +144,34 @@ void main() {
       await tester.pumpWidget(const FixMyIndiaApp());
       expect(find.text('Connect the service'), findsOneWidget);
       expect(find.textContaining('API_BASE_URL'), findsOneWidget);
+    },
+  );
+
+  test(
+    'expires an unauthorized session once across concurrent API calls',
+    () async {
+      var cleared = 0;
+      var expiryEvents = 0;
+      final service = ApiService(
+        client: _UnauthorizedClient(),
+        tokenReader: () async => 'expired-token',
+        tokenClearer: () async {
+          cleared++;
+        },
+        baseUrl: 'https://api.example.com',
+      );
+      final subscription = service.authExpired.listen((_) => expiryEvents++);
+
+      await expectLater(service.get('/users/me'), throwsA(isA<ApiException>()));
+      await expectLater(
+        service.get('/notifications/count'),
+        throwsA(isA<ApiException>()),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      expect(cleared, 1);
+      expect(expiryEvents, 1);
+      await subscription.cancel();
     },
   );
 

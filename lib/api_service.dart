@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -18,7 +19,9 @@ class ApiService {
     http.Client? client,
     Future<String?> Function()? tokenReader,
     String? baseUrl,
-  }) : _client = client ?? http.Client(),
+    Future<void> Function()? tokenClearer,
+  }) : _tokenClearer = tokenClearer ?? _clearStoredSession,
+       _client = client ?? http.Client(),
        _tokenReader =
            tokenReader ?? (() => _secureStorage.read(key: _tokenKey)),
        _baseUrl = baseUrl ?? ApiService.baseUrl;
@@ -29,6 +32,16 @@ class ApiService {
   final Future<String?> Function() _tokenReader;
   final String _baseUrl;
   static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
+  static Future<void> _clearStoredSession() async {
+    await _secureStorage.delete(key: _tokenKey);
+    await _secureStorage.delete(key: _realtimeCursorKey);
+  }
+
+  final Future<void> Function() _tokenClearer;
+  final StreamController<void> _authExpired =
+      StreamController<void>.broadcast();
+  bool _expiryEmitted = false;
+  Stream<void> get authExpired => _authExpired.stream;
 
   static bool isSecureApiBaseUrl(String value) {
     final uri = Uri.tryParse(value.trim());
@@ -48,6 +61,7 @@ class ApiService {
     // replay position.
     await _secureStorage.delete(key: _realtimeCursorKey);
     await _secureStorage.write(key: _tokenKey, value: token);
+    _expiryEmitted = false;
   }
 
   Future<String?> readRealtimeCursor() =>
@@ -59,8 +73,17 @@ class ApiService {
   }
 
   Future<void> logout() async {
-    await _secureStorage.delete(key: _tokenKey);
-    await _secureStorage.delete(key: _realtimeCursorKey);
+    await _tokenClearer();
+  }
+
+  Future<void> _expireSession() async {
+    if (_expiryEmitted) return;
+    _expiryEmitted = true;
+    try {
+      await _tokenClearer();
+    } finally {
+      if (!_authExpired.isClosed) _authExpired.add(null);
+    }
   }
 
   Uri _uri(String path) {
@@ -83,7 +106,11 @@ class ApiService {
     return headers;
   }
 
-  dynamic _decode(http.Response response) => decodeResponse(response);
+  dynamic _decode(http.Response response) {
+    if (response.statusCode == 401) unawaited(_expireSession());
+    return decodeResponse(response);
+  }
+
   static dynamic decodeResponse(http.Response response) {
     dynamic body;
     try {

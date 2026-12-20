@@ -103,10 +103,16 @@ class AuthGate extends StatefulWidget {
 class _AuthGateState extends State<AuthGate> {
   bool loading = true;
   bool signedIn = false;
+  StreamSubscription<void>? _authExpirySubscription;
 
   @override
   void initState() {
     super.initState();
+    _authExpirySubscription = api.authExpired.listen((_) {
+      unawaited(realtime.disconnect());
+      unawaited(pushService.unregister());
+      if (mounted) setState(() => signedIn = false);
+    });
     api.readToken().then((token) {
       if (mounted) {
         setState(() {
@@ -120,6 +126,12 @@ class _AuthGateState extends State<AuthGate> {
   Future<void> signOut() async {
     await api.logout();
     if (mounted) setState(() => signedIn = false);
+  }
+
+  @override
+  void dispose() {
+    _authExpirySubscription?.cancel();
+    super.dispose();
   }
 
   @override
