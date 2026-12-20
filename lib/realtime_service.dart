@@ -9,9 +9,18 @@ import 'api_service.dart';
 /// JWTs are never placed in the WebSocket URL. A short-lived, single-use
 /// ticket is obtained over HTTPS for every connection attempt.
 class RealtimeService {
-  RealtimeService(this._api);
+  RealtimeService(
+    ApiService api, {
+    Future<String> Function()? ticketProvider,
+    WebSocketChannel Function(Uri)? channelConnector,
+    String? baseUrl,
+  }) : _ticketProvider = ticketProvider ?? api.requestWebSocketTicket,
+       _channelConnector = channelConnector ?? WebSocketChannel.connect,
+       _baseUrl = baseUrl ?? ApiService.baseUrl;
 
-  final ApiService _api;
+  final Future<String> Function() _ticketProvider;
+  final WebSocketChannel Function(Uri) _channelConnector;
+  final String _baseUrl;
   final _events = StreamController<Map<String, dynamic>>.broadcast();
   WebSocketChannel? _channel;
   StreamSubscription<dynamic>? _subscription;
@@ -51,15 +60,18 @@ class RealtimeService {
     if (!_wanted || _disposed || _connecting || _channel != null) return;
     _connecting = true;
     try {
-      final ticket = await _api.requestWebSocketTicket();
-      final base = Uri.parse(ApiService.baseUrl);
+      final ticket = await _ticketProvider();
+      // A sign-out/background transition may happen while the HTTPS ticket
+      // request is pending. Never open a socket after the caller withdrew it.
+      if (!_wanted || _disposed) return;
+      final base = Uri.parse(_baseUrl);
       final uri = base.replace(
         scheme: 'wss',
         path: '/ws/',
         queryParameters: {'ticket': ticket},
         fragment: '',
       );
-      final channel = WebSocketChannel.connect(uri);
+      final channel = _channelConnector(uri);
       _channel = channel;
       await channel.ready.timeout(const Duration(seconds: 10));
       if (!_wanted || _disposed) {

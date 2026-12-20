@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import 'package:fixmyindia_mobile/api_service.dart';
 import 'package:fixmyindia_mobile/main.dart';
+import 'package:fixmyindia_mobile/realtime_service.dart';
 
 class _PagedPostsClient extends http.BaseClient {
   final requestedOffsets = <int>[];
@@ -27,6 +29,31 @@ class _PagedPostsClient extends http.BaseClient {
 }
 
 void main() {
+  test(
+    'realtime does not open a socket when disconnected during ticket request',
+    () async {
+      final ticket = Completer<String>();
+      var socketAttempts = 0;
+      final service = RealtimeService(
+        ApiService(baseUrl: 'https://api.example.com'),
+        ticketProvider: () => ticket.future,
+        channelConnector: (_) {
+          socketAttempts++;
+          throw StateError('socket must not be opened after disconnect');
+        },
+      );
+
+      service.connect();
+      await Future<void>.delayed(Duration.zero);
+      await service.disconnect();
+      ticket.complete('single-use-ticket');
+      await Future<void>.delayed(Duration.zero);
+
+      expect(socketAttempts, 0);
+      await service.dispose();
+    },
+  );
+
   testWidgets(
     'shows API setup instructions before a service endpoint is configured',
     (tester) async {
