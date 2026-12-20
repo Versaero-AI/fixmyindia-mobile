@@ -395,6 +395,131 @@ class _InitiativeDetailManagementScreenState
     }
   }
 
+  Future<void> _viewContributionEvidence(Map<String, dynamic> claim) async {
+    final id = claim['id'].toString();
+    try {
+      final result = await api.get(
+        '/initiatives/${widget.initiativeId}/contributions/$id/evidence',
+      );
+      if (result is! List) {
+        throw const ApiException('Unexpected contribution evidence response.');
+      }
+      if (!mounted) return;
+      final evidence = result
+          .whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList();
+      if (evidence.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No evidence has been attached yet.')),
+        );
+        return;
+      }
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Private contribution evidence'),
+          content: SizedBox(
+            width: 460,
+            child: ListView.separated(
+              shrinkWrap: true,
+              itemCount: evidence.length,
+              separatorBuilder: (_, _) => const Divider(height: 1),
+              itemBuilder: (context, index) {
+                final row = evidence[index];
+                final upload = row['upload'] is Map
+                    ? Map<String, dynamic>.from(row['upload'] as Map)
+                    : <String, dynamic>{};
+                final mime = (upload['mimeType'] ?? 'File').toString();
+                return ListTile(
+                  leading: Icon(
+                    mime.startsWith('image/')
+                        ? Icons.image_outlined
+                        : Icons.attach_file,
+                  ),
+                  title: Text(mime),
+                  subtitle: Text('${upload['sizeBytes'] ?? 'Unknown'} bytes'),
+                  trailing: const Icon(Icons.visibility_outlined),
+                  onTap: () => _previewContributionEvidence(row),
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+  }
+
+  Future<void> _previewContributionEvidence(
+    Map<String, dynamic> evidence,
+  ) async {
+    final upload = evidence['upload'] is Map
+        ? Map<String, dynamic>.from(evidence['upload'] as Map)
+        : <String, dynamic>{};
+    final path = (upload['path'] ?? '').toString();
+    final mime = (upload['mimeType'] ?? '').toString();
+    if (path.isEmpty) return;
+    try {
+      final bytes = await api.getBytes(path);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => Dialog(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.lock_outline),
+                  title: const Text('Private evidence file'),
+                  subtitle: Text(
+                    '$mime • ${upload['sizeBytes'] ?? 'Unknown'} bytes',
+                  ),
+                ),
+                Flexible(
+                  child: mime.startsWith('image/')
+                      ? InteractiveViewer(
+                          child: Image.memory(bytes, fit: BoxFit.contain),
+                        )
+                      : const Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Text(
+                            'Secure retrieval succeeded. Preview is available for image evidence.',
+                          ),
+                        ),
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () => Navigator.pop(dialogContext),
+                    child: const Text('Close'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+  }
+
   Future<void> _attachContributionEvidence(Map<String, dynamic> claim) async {
     final id = claim['id'].toString();
     if (_busy.contains(id)) return;
@@ -769,15 +894,26 @@ class _InitiativeDetailManagementScreenState
                           'Partner response: ${claim['responseNote']}',
                       ].join('\n'),
                     ),
-                    trailing: claim['status'] == 'claimed'
-                        ? IconButton(
+                    trailing: Wrap(
+                      spacing: 2,
+                      children: [
+                        if ((claim['evidenceCount'] as num?)?.toInt()
+                            case final count? when count > 0)
+                          IconButton(
+                            tooltip: 'Review private evidence',
+                            onPressed: () => _viewContributionEvidence(claim),
+                            icon: const Icon(Icons.visibility_outlined),
+                          ),
+                        if (claim['status'] == 'claimed')
+                          IconButton(
                             tooltip: 'Attach private evidence',
                             onPressed: _busy.contains(claim['id'].toString())
                                 ? null
                                 : () => _attachContributionEvidence(claim),
                             icon: const Icon(Icons.attach_file),
-                          )
-                        : null,
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
