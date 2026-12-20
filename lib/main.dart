@@ -20,6 +20,7 @@ import 'push_service.dart';
 import 'input_validation.dart';
 import 'map_utils.dart';
 import 'initiatives_screen.dart';
+import 'initiative_outcome_review_screen.dart';
 import 'support_screen.dart';
 import 'government_case_screen.dart';
 import 'government_operations_screen.dart';
@@ -4007,6 +4008,39 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => const GovernmentResolutionReviewScreen(),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 10),
+          FutureBuilder<List<dynamic>>(
+            future: me,
+            builder: (context, snapshot) {
+              final profile =
+                  snapshot.data?.isNotEmpty == true &&
+                      snapshot.data!.first is Map
+                  ? Map<String, dynamic>.from(snapshot.data!.first as Map)
+                  : <String, dynamic>{};
+              final role = (profile['role'] ?? '').toString().toLowerCase();
+              if (!['moderator', 'admin'].contains(role))
+                return const SizedBox.shrink();
+              return Card(
+                color: const Color(0xFFE5F3EB),
+                child: ListTile(
+                  leading: const Icon(Icons.task_alt_outlined, color: green),
+                  title: const Text(
+                    'Initiative outcome review',
+                    style: TextStyle(color: ink, fontWeight: FontWeight.w800),
+                  ),
+                  subtitle: const Text(
+                    'Inspect milestone evidence and review completed outcomes',
+                  ),
+                  trailing: const Icon(Icons.chevron_right, color: green),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const InitiativeOutcomeReviewScreen(),
                     ),
                   ),
                 ),
