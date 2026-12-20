@@ -14,9 +14,9 @@ class DurableActionQueue {
 
   Future<File> _file() async {
     final root = directory ?? await getApplicationSupportDirectory();
-    final directory = Directory('${root.path}/pending-actions');
-    await directory.create(recursive: true);
-    return File('${directory.path}/outbox.json');
+    final actionsDirectory = Directory('${root.path}/pending-actions');
+    await actionsDirectory.create(recursive: true);
+    return File('${actionsDirectory.path}/outbox.json');
   }
 
   Future<List<Map<String, dynamic>>> load() async {
