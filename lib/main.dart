@@ -1111,6 +1111,8 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
   late Future<List<dynamic>> messages;
   String? peerKey, myId, error;
   bool sending = false;
+  bool muted = false;
+  bool changingMute = false;
   StreamSubscription<Map<String, dynamic>>? _realtimeSub;
   @override
   void initState() {
@@ -1138,6 +1140,10 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
       await crypto.ensureRegistered();
       final profile = await api.get('/users/me');
       if (profile is Map) myId = profile['id']?.toString();
+      final muteState = await api.get(
+        '/chat/conversations/${widget.conversationId}/mute',
+      );
+      if (muteState is Map) muted = muteState['muted'] == true;
       final keys = await api.get(
         '/users/keys/${widget.peerId}?limit=100&offset=0',
       );
@@ -1166,6 +1172,28 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
       '/chat/conversations/${widget.conversationId}/messages?limit=100&offset=0',
     );
     messages = Future.value(data is List ? data : <dynamic>[]);
+  }
+
+  Future<void> _toggleMute() async {
+    if (changingMute) return;
+    setState(() => changingMute = true);
+    try {
+      if (muted) {
+        await api.delete('/chat/conversations/${widget.conversationId}/mute');
+      } else {
+        await api.post(
+          '/chat/conversations/${widget.conversationId}/mute',
+          const {},
+        );
+      }
+      if (mounted) setState(() => muted = !muted);
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) setState(() => changingMute = false);
+    }
   }
 
   Future<void> _send() async {
@@ -1226,6 +1254,18 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
       ),
       backgroundColor: const Color(0xFFF1F7F3),
       iconTheme: const IconThemeData(color: ink),
+      actions: [
+        IconButton(
+          tooltip: muted ? 'Unmute conversation' : 'Mute conversation',
+          onPressed: changingMute ? null : _toggleMute,
+          icon: Icon(
+            muted
+                ? Icons.notifications_off_outlined
+                : Icons.notifications_active_outlined,
+            color: green,
+          ),
+        ),
+      ],
     ),
     body: FutureBuilder<void>(
       future: setup,
