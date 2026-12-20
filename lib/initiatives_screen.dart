@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'api_service.dart';
+import 'organization_management_screen.dart';
 
 const _green = Color(0xFF16845B);
 const _ink = Color(0xFF172B4D);
@@ -71,6 +72,28 @@ class _InitiativesScreenState extends State<InitiativesScreen> {
                   style: TextStyle(color: Color(0xFF526477), height: 1.4),
                 ),
               ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            child: ListTile(
+              leading: const CircleAvatar(
+                backgroundColor: Color(0xFFE5F3EB),
+                child: Icon(Icons.apartment_outlined, color: _green),
+              ),
+              title: const Text(
+                'Manage your organisation',
+                style: TextStyle(fontWeight: FontWeight.w800, color: _ink),
+              ),
+              subtitle: const Text(
+                'Register an organisation or check its verification status.',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const OrganizationManagementScreen(),
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 22),
