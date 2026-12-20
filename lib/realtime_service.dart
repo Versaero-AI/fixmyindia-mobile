@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -39,6 +40,10 @@ class RealtimeService {
   String? _lastEventId;
   bool _cursorLoaded = false;
   Future<void> _cursorWriteChain = Future<void>.value();
+  // Pub/sub live delivery can overlap the Redis replay sent on reconnect.
+  // Suppress exact stream-event duplicates without growing memory forever.
+  final LinkedHashSet<String> _seenEventIds = LinkedHashSet<String>();
+  static const int _maxRememberedEventIds = 512;
   final Map<String, bool> _pendingAcknowledgements = {};
   final Map<String, bool> _inFlightAcknowledgements = {};
 
@@ -181,17 +186,43 @@ class RealtimeService {
       if (event['type'] == 'pong' || event['type'] == 'replayed') return;
       final id = event['eventId'];
       if (id is String && id.isNotEmpty) {
-        _lastEventId = id;
-        // Serialize writes so a slower earlier secure-storage operation cannot
-        // overwrite a newer replay cursor.
-        _cursorWriteChain = _cursorWriteChain
-            .then((_) => _cursorWriter(id))
-            .catchError((Object _) {});
+        if (!_seenEventIds.add(id)) return;
+        if (_seenEventIds.length > _maxRememberedEventIds) {
+          _seenEventIds.remove(_seenEventIds.first);
+        }
+        if (_isNewerEventId(id, _lastEventId)) {
+          _lastEventId = id;
+          // Serialize writes so a slower earlier secure-storage operation
+          // cannot overwrite a newer replay cursor. Late, out-of-order events
+          // are still emitted, but never move the resume cursor backwards.
+          _cursorWriteChain = _cursorWriteChain
+              .then((_) => _cursorWriter(id))
+              .catchError((Object _) {});
+        }
       }
       _events.add(event);
     } catch (_) {
       // Ignore malformed frames without taking down the authenticated socket.
     }
+  }
+
+  bool _isNewerEventId(String candidate, String? current) {
+    if (current == null || current.isEmpty) return true;
+    final nextParts = candidate.split('-');
+    final currentParts = current.split('-');
+    if (nextParts.length != 2 || currentParts.length != 2) return true;
+    final nextTime = int.tryParse(nextParts[0]);
+    final nextSequence = int.tryParse(nextParts[1]);
+    final currentTime = int.tryParse(currentParts[0]);
+    final currentSequence = int.tryParse(currentParts[1]);
+    if (nextTime == null ||
+        nextSequence == null ||
+        currentTime == null ||
+        currentSequence == null) {
+      return true;
+    }
+    return nextTime > currentTime ||
+        (nextTime == currentTime && nextSequence > currentSequence);
   }
 
   void _restoreInFlightAcknowledgements() {

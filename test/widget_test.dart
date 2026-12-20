@@ -3,10 +3,47 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'package:fixmyindia_mobile/api_service.dart';
 import 'package:fixmyindia_mobile/main.dart';
 import 'package:fixmyindia_mobile/realtime_service.dart';
+
+class _TestWebSocketSink implements WebSocketSink {
+  _TestWebSocketSink(this._controller);
+  final StreamController<dynamic> _controller;
+  @override
+  void add(dynamic data) {}
+  @override
+  void addError(Object error, [StackTrace? stackTrace]) {}
+  @override
+  Future<void> addStream(Stream<dynamic> stream) =>
+      _controller.addStream(stream);
+  @override
+  Future<void> close([int? closeCode, String? closeReason]) =>
+      _controller.close();
+  @override
+  Future<void> get done => _controller.done;
+}
+
+class _TestWebSocketChannel implements WebSocketChannel {
+  final StreamController<dynamic> controller = StreamController<dynamic>();
+  late final WebSocketSink _sink = _TestWebSocketSink(controller);
+  @override
+  Stream<dynamic> get stream => controller.stream;
+  @override
+  WebSocketSink get sink => _sink;
+  @override
+  Future<void> get ready async {}
+  @override
+  String? get protocol => null;
+  @override
+  int? get closeCode => null;
+  @override
+  String? get closeReason => null;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _UnauthorizedClient extends http.BaseClient {
   @override
@@ -90,6 +127,55 @@ void main() {
       expect(cursorReads, 1);
       expect(ticketRequests, 1);
       expect(service.lastEventId, '1734690000000-4');
+      await service.dispose();
+    },
+  );
+
+  test(
+    'deduplicates replay/live overlap and never moves cursor backwards',
+    () async {
+      final channel = _TestWebSocketChannel();
+      final savedCursors = <String>[];
+      final received = <Map<String, dynamic>>[];
+      final service = RealtimeService(
+        ApiService(baseUrl: 'https://api.example.com'),
+        cursorReader: () async => null,
+        cursorWriter: (id) async => savedCursors.add(id),
+        ticketProvider: () async => 'ticket',
+        channelConnector: (_) => channel,
+      );
+      final subscription = service.events.listen(received.add);
+
+      service.connect();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      channel.controller.add(jsonEncode({'type': 'connected'}));
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      final newest = jsonEncode({
+        'type': 'message_created',
+        'eventId': '1734690000000-5',
+        'messageId': 'message-new',
+      });
+      channel.controller.add(newest); // live pub/sub copy
+      channel.controller.add(newest); // replay copy of the same Redis entry
+      channel.controller.add(
+        jsonEncode({
+          'type': 'message_created',
+          'eventId': '1734690000000-4',
+          'messageId': 'message-late',
+        }),
+      ); // unique but delivered out of order
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(received.map((event) => event['messageId']), [
+        'message-new',
+        'message-late',
+      ]);
+      expect(service.lastEventId, '1734690000000-5');
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(savedCursors, ['1734690000000-5']);
+
+      await subscription.cancel();
       await service.dispose();
     },
   );
