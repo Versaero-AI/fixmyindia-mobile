@@ -452,6 +452,7 @@ class ApiService {
     required String state,
     required String district,
     required bool anonymous,
+    required String clientRequestId,
     String? voiceSubmissionId,
   }) => post('/posts', {
     'imageUrl': imageUrl,
@@ -462,6 +463,7 @@ class ApiService {
     'state': state,
     'district': district,
     'isAnonymous': anonymous,
+    'clientRequestId': clientRequestId,
     if (voiceSubmissionId != null) 'voiceSubmissionId': voiceSubmissionId,
   });
 }

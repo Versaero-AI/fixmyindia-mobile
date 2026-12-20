@@ -13,7 +13,9 @@ class ReportDraft {
     required this.state,
     required this.district,
     required this.anonymous,
+    required this.clientRequestId,
     this.voiceSubmissionId,
+    this.uploadedPublicPath,
   });
 
   final String category;
@@ -24,7 +26,9 @@ class ReportDraft {
   final String state;
   final String district;
   final bool anonymous;
+  final String clientRequestId;
   final String? voiceSubmissionId;
+  final String? uploadedPublicPath;
 
   Map<String, dynamic> toJson() => {
     'version': 1,
@@ -36,7 +40,9 @@ class ReportDraft {
     'state': state,
     'district': district,
     'anonymous': anonymous,
+    'clientRequestId': clientRequestId,
     if (voiceSubmissionId != null) 'voiceSubmissionId': voiceSubmissionId,
+    if (uploadedPublicPath != null) 'uploadedPublicPath': uploadedPublicPath,
   };
 }
 
@@ -67,7 +73,9 @@ class ReportDraftStore {
     required String state,
     required String district,
     required bool anonymous,
+    required String clientRequestId,
     String? voiceSubmissionId,
+    String? uploadedPublicPath,
   }) async {
     final bytes = await image.length();
     if (bytes <= 0 || bytes > maxDraftBytes) {
@@ -91,7 +99,9 @@ class ReportDraftStore {
       state: state,
       district: district,
       anonymous: anonymous,
+      clientRequestId: clientRequestId,
       voiceSubmissionId: voiceSubmissionId,
+      uploadedPublicPath: uploadedPublicPath,
     );
     final metadata = await _metadataFile();
     final temp = File('${metadata.path}.tmp');
@@ -137,6 +147,12 @@ class ReportDraftStore {
             ? decoded['district'] as String
             : '',
         anonymous: decoded['anonymous'] == true,
+        clientRequestId: decoded['clientRequestId'] is String
+            ? decoded['clientRequestId'] as String
+            : '',
+        uploadedPublicPath: decoded['uploadedPublicPath'] is String
+            ? decoded['uploadedPublicPath'] as String
+            : null,
         voiceSubmissionId: decoded['voiceSubmissionId'] is String
             ? decoded['voiceSubmissionId'] as String
             : null,

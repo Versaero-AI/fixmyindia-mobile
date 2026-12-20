@@ -12,6 +12,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:image/image.dart' as img;
 import 'package:intl/intl.dart';
+import 'package:uuid/uuid.dart';
 
 import 'api_service.dart';
 import 'feed_cache.dart';
@@ -3010,6 +3011,8 @@ class _ReportScreenState extends State<ReportScreen> {
   String capturedDistrict = '';
   final picker = ImagePicker();
   final ReportDraftStore _draftStore = ReportDraftStore();
+  static const Uuid _uuid = Uuid();
+  String _clientRequestId = '';
   File? image;
   String? _uploadedImagePath;
   String? _draftVoiceSubmissionId;
@@ -3027,6 +3030,7 @@ class _ReportScreenState extends State<ReportScreen> {
       description.text = widget.voiceTranscript!;
     }
     _draftVoiceSubmissionId = widget.voiceSubmissionId;
+    _clientRequestId = _uuid.v4();
     _loadReportDefaults();
     _checkSavedDraft();
   }
@@ -3058,7 +3062,9 @@ class _ReportScreenState extends State<ReportScreen> {
         state: capturedState,
         district: capturedDistrict,
         anonymous: anonymous,
+        clientRequestId: _clientRequestId,
         voiceSubmissionId: _draftVoiceSubmissionId,
+        uploadedPublicPath: _uploadedImagePath,
       );
       if (!mounted) return;
       setState(() => _draftAvailable = true);
@@ -3103,7 +3109,10 @@ class _ReportScreenState extends State<ReportScreen> {
         capturedDistrict = draft.district;
         anonymous = draft.anonymous;
         _draftVoiceSubmissionId = draft.voiceSubmissionId;
-        _uploadedImagePath = null;
+        _clientRequestId = draft.clientRequestId.isNotEmpty
+            ? draft.clientRequestId
+            : _uuid.v4();
+        _uploadedImagePath = draft.uploadedPublicPath;
         _draftAvailable = false;
         error = null;
       });
@@ -3255,9 +3264,38 @@ class _ReportScreenState extends State<ReportScreen> {
     });
     try {
       final position = capturedPosition!;
+      // Persist the client request ID and report details before any network
+      // operation. If the app is killed after the server commits, restoring
+      // this draft replays the same idempotency key instead of duplicating it.
+      await _draftStore.save(
+        category: category.text.trim(),
+        description: description.text.trim(),
+        image: image!,
+        latitude: position.latitude,
+        longitude: position.longitude,
+        state: capturedState,
+        district: capturedDistrict,
+        anonymous: anonymous,
+        clientRequestId: _clientRequestId,
+        voiceSubmissionId: _draftVoiceSubmissionId,
+        uploadedPublicPath: _uploadedImagePath,
+      );
       // Preserve the successful upload path if post creation fails. A retry
       // then submits the same evidence instead of uploading duplicate files.
       final path = _uploadedImagePath ??= await api.uploadPublicImage(image!);
+      await _draftStore.save(
+        category: category.text.trim(),
+        description: description.text.trim(),
+        image: image!,
+        latitude: position.latitude,
+        longitude: position.longitude,
+        state: capturedState,
+        district: capturedDistrict,
+        anonymous: anonymous,
+        clientRequestId: _clientRequestId,
+        voiceSubmissionId: _draftVoiceSubmissionId,
+        uploadedPublicPath: path,
+      );
       await api.createIssue(
         imageUrl: path,
         description: description.text.trim(),
@@ -3267,6 +3305,7 @@ class _ReportScreenState extends State<ReportScreen> {
         state: capturedState,
         district: capturedDistrict,
         anonymous: anonymous,
+        clientRequestId: _clientRequestId,
         voiceSubmissionId: _draftVoiceSubmissionId,
       );
       await _draftStore.clear();
@@ -3288,6 +3327,7 @@ class _ReportScreenState extends State<ReportScreen> {
         anonymous = true;
         _draftAvailable = false;
         _draftVoiceSubmissionId = null;
+        _clientRequestId = _uuid.v4();
       });
       widget.onSubmitted();
     } on ApiException catch (e) {

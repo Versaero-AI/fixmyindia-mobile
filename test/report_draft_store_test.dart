@@ -31,7 +31,9 @@ void main() {
       state: 'Odisha',
       district: 'Nayagarh',
       anonymous: true,
+      clientRequestId: '00000000-0000-4000-8000-000000000001',
       voiceSubmissionId: 'voice-1',
+      uploadedPublicPath: '/files/already-uploaded.jpg',
     );
 
     final draft = await store.load();
@@ -44,6 +46,8 @@ void main() {
     expect(draft.district, 'Nayagarh');
     expect(draft.anonymous, isTrue);
     expect(draft.voiceSubmissionId, 'voice-1');
+    expect(draft.clientRequestId, '00000000-0000-4000-8000-000000000001');
+    expect(draft.uploadedPublicPath, '/files/already-uploaded.jpg');
     expect(await File(draft.imagePath).exists(), isTrue);
   });
 
@@ -61,6 +65,7 @@ void main() {
       state: 'Odisha',
       district: 'Puri',
       anonymous: false,
+      clientRequestId: '00000000-0000-4000-8000-000000000002',
     );
     await store.clear();
     expect(await store.load(), isNull);

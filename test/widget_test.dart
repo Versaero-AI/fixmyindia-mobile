@@ -56,6 +56,22 @@ class _UnauthorizedClient extends http.BaseClient {
       );
 }
 
+class _CaptureIssueClient extends http.BaseClient {
+  Map<String, dynamic>? payload;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (request is http.Request) {
+      payload = jsonDecode(request.body) as Map<String, dynamic>;
+    }
+    return http.StreamedResponse(
+      Stream.value(utf8.encode('{"id":"post-1"}')),
+      200,
+      headers: {'content-type': 'application/json'},
+    );
+  }
+}
+
 class _PagedPostsClient extends http.BaseClient {
   final requestedOffsets = <int>[];
 
@@ -77,6 +93,38 @@ class _PagedPostsClient extends http.BaseClient {
 }
 
 void main() {
+  test(
+    'createIssue sends a stable client request ID for idempotent retries',
+    () async {
+      final client = _CaptureIssueClient();
+      final service = ApiService(
+        client: client,
+        baseUrl: 'https://api.example.test',
+        tokenReader: () async => 'test-token',
+        tokenClearer: () async {},
+      );
+
+      await service.createIssue(
+        imageUrl: '/files/report.jpg',
+        description: 'Broken streetlight',
+        category: 'Streetlight',
+        latitude: 20.2,
+        longitude: 85.8,
+        state: 'Odisha',
+        district: 'Nayagarh',
+        anonymous: true,
+        clientRequestId: '550e8400-e29b-41d4-a716-446655440000',
+      );
+
+      expect(
+        client.payload?['clientRequestId'],
+        '550e8400-e29b-41d4-a716-446655440000',
+      );
+      expect(client.payload?['imageUrl'], '/files/report.jpg');
+      client.close();
+    },
+  );
+
   test('map coordinates reject missing, invalid and default locations', () {
     expect(reportMapPoint({'lat': null, 'lng': 85}), isNull);
     expect(reportMapPoint({'lat': '20.2', 'lng': 85}), isNull);
