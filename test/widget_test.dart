@@ -54,6 +54,20 @@ void main() {
     },
   );
 
+  test('queues and upgrades receipts until realtime is connected', () async {
+    final service = RealtimeService(
+      ApiService(baseUrl: 'https://api.example.com'),
+      ticketProvider: () => Completer<String>().future,
+    );
+
+    service.acknowledge('message-1');
+    service.acknowledge('message-1', read: true);
+    service.acknowledge('message-2');
+
+    expect(service.pendingAcknowledgementCount, 2);
+    await service.dispose();
+  });
+
   test(
     'retries when reconnect is requested while a ticket request is pending',
     () async {

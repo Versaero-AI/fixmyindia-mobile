@@ -31,22 +31,39 @@ class RealtimeService {
   bool _disposed = false;
   int _retryAttempt = 0;
   String? _lastEventId;
+  final Map<String, bool> _pendingAcknowledgements = {};
 
   Stream<Map<String, dynamic>> get events => _events.stream;
   bool get isConnected => _channel != null;
+  int get pendingAcknowledgementCount => _pendingAcknowledgements.length;
 
   void acknowledge(String messageId, {bool read = false}) {
+    if (messageId.isEmpty || _disposed) return;
+    // Keep the strongest receipt until a live socket can send it. A read
+    // receipt supersedes a delivered receipt for the same message.
+    _pendingAcknowledgements[messageId] =
+        read || (_pendingAcknowledgements[messageId] ?? false);
+    _flushAcknowledgements();
+  }
+
+  void _flushAcknowledgements() {
     final channel = _channel;
-    if (channel == null || messageId.isEmpty) return;
-    try {
-      channel.sink.add(
-        jsonEncode({
-          'type': 'ack',
-          'messageId': messageId,
-          'event': read ? 'read' : 'delivered',
-        }),
-      );
-    } catch (_) {}
+    if (channel == null || _pendingAcknowledgements.isEmpty) return;
+    for (final entry in _pendingAcknowledgements.entries.toList()) {
+      try {
+        channel.sink.add(
+          jsonEncode({
+            'type': 'ack',
+            'messageId': entry.key,
+            'event': entry.value ? 'read' : 'delivered',
+          }),
+        );
+        _pendingAcknowledgements.remove(entry.key);
+      } catch (_) {
+        // Leave unsent receipts queued for the next connection.
+        return;
+      }
+    }
   }
 
   void connect() {
@@ -127,6 +144,7 @@ class RealtimeService {
         _channel?.sink.add(
           jsonEncode({'type': 'resume', 'lastEventId': _lastEventId}),
         );
+        _flushAcknowledgements();
         return;
       }
       if (event['type'] == 'pong' ||

@@ -1730,7 +1730,15 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
     final data = await api.get(
       '/chat/conversations/${widget.conversationId}/messages?limit=100&offset=0',
     );
-    messages = Future.value(data is List ? data : <dynamic>[]);
+    final rows = data is List ? data : <dynamic>[];
+    // Opening a conversation means every already-loaded incoming message has
+    // been seen, not just messages that arrive while this screen is open.
+    for (final row in rows) {
+      if (row is! Map || row['senderId']?.toString() == myId) continue;
+      final id = row['id']?.toString();
+      if (id != null && id.isNotEmpty) realtime.acknowledge(id, read: true);
+    }
+    messages = Future.value(rows);
   }
 
   Future<void> _toggleMute() async {
