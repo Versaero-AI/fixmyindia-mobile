@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import 'api_service.dart';
 
@@ -169,6 +172,7 @@ class _GovernmentCaseOperationsState extends State<_GovernmentCaseOperations> {
   String _status = '';
   final _note = TextEditingController();
   bool _saving = false;
+  final _picker = ImagePicker();
 
   @override
   void initState() {
@@ -212,6 +216,143 @@ class _GovernmentCaseOperationsState extends State<_GovernmentCaseOperations> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  Future<void> _recordEvent(String eventType) async {
+    final authority = TextEditingController();
+    final channel = TextEditingController();
+    final reference = TextEditingController();
+    final note = TextEditingController();
+    String? uploadId;
+    final needsEvidence =
+        eventType == 'delivery_recorded' || eventType == 'resolution_reported';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialog) => AlertDialog(
+          title: Text(eventType.replaceAll('_', ' ')),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (eventType != 'no_response_recorded')
+                  TextField(
+                    controller: authority,
+                    decoration: const InputDecoration(
+                      labelText: 'Authority / department',
+                    ),
+                  ),
+                if (eventType == 'delivery_recorded') ...[
+                  TextField(
+                    controller: channel,
+                    decoration: const InputDecoration(
+                      labelText: 'Delivery channel (required)',
+                    ),
+                  ),
+                  TextField(
+                    controller: reference,
+                    decoration: const InputDecoration(
+                      labelText: 'Delivery reference (required)',
+                    ),
+                  ),
+                ],
+                TextField(
+                  controller: note,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    labelText: 'Note (optional)',
+                  ),
+                ),
+                if (needsEvidence)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final picked = await _picker.pickImage(
+                          source: ImageSource.gallery,
+                          imageQuality: 85,
+                        );
+                        if (picked == null) return;
+                        try {
+                          final id = await api.uploadPrivateEvidence(
+                            File(picked.path),
+                          );
+                          setDialog(() => uploadId = id);
+                        } catch (e) {
+                          if (mounted)
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(e.toString())),
+                            );
+                        }
+                      },
+                      icon: Icon(
+                        uploadId == null ? Icons.attach_file : Icons.verified,
+                      ),
+                      label: Text(
+                        uploadId == null
+                            ? 'Attach private evidence photo'
+                            : 'Evidence attached',
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Record event'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed == true) {
+      if (needsEvidence && uploadId == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Private evidence is required for this event.'),
+          ),
+        );
+      } else {
+        setState(() => _saving = true);
+        try {
+          await api.post('/govt/posts/${widget.post['id']}/events', {
+            'eventType': eventType,
+            'authorityName': authority.text.trim().isEmpty
+                ? null
+                : authority.text.trim(),
+            'channel': channel.text.trim().isEmpty ? null : channel.text.trim(),
+            'reference': reference.text.trim().isEmpty
+                ? null
+                : reference.text.trim(),
+            'note': note.text.trim().isEmpty ? null : note.text.trim(),
+            'uploadId': uploadId,
+          });
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Case event recorded.')),
+            );
+            setState(_load);
+          }
+        } catch (e) {
+          if (mounted)
+            ScaffoldMessenger.of(context)
+                .showSnackBar(SnackBar(content: Text(e.toString())));
+        } finally {
+          if (mounted) setState(() => _saving = false);
+        }
+      }
+    }
+    authority.dispose();
+    channel.dispose();
+    reference.dispose();
+    note.dispose();
   }
 
   @override
@@ -286,6 +427,34 @@ class _GovernmentCaseOperationsState extends State<_GovernmentCaseOperations> {
         ),
         const Divider(height: 32),
         const Text(
+          'Record formal case events',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w900,
+            color: _govOpsInk,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final item in const [
+              ('delivery_recorded', 'Record delivery'),
+              ('acknowledged', 'Acknowledge'),
+              ('assigned', 'Record assignment'),
+              ('action_reported', 'Report action'),
+              ('resolution_reported', 'Report resolution'),
+              ('no_response_recorded', 'Record no response'),
+            ])
+              OutlinedButton(
+                onPressed: _saving ? null : () => _recordEvent(item.$1),
+                child: Text(item.$2),
+              ),
+          ],
+        ),
+        const Divider(height: 32),
+        const Text(
           'Evidence-backed case timeline',
           style: TextStyle(
             fontSize: 17,
@@ -331,10 +500,6 @@ class _GovernmentCaseOperationsState extends State<_GovernmentCaseOperations> {
           },
         ),
         const SizedBox(height: 10),
-        const Text(
-          'Formal delivery, assignment and resolution evidence events are not created here. They require their own evidence-upload workflow.',
-          style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
-        ),
       ],
     ),
   );

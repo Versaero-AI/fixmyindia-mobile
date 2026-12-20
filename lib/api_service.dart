@@ -347,6 +347,39 @@ class ApiService {
     }
   }
 
+  Future<String> uploadPrivateEvidence(File file) async {
+    final request = http.MultipartRequest(
+      'POST',
+      _uri('/storage/upload?visibility=private'),
+    );
+    request.headers.addAll(await _headers(json: false));
+    request.files.add(
+      await http.MultipartFile.fromPath(
+        'file',
+        file.path,
+        filename: file.uri.pathSegments.isEmpty
+            ? 'case-evidence.jpg'
+            : file.uri.pathSegments.last,
+      ),
+    );
+    try {
+      final response = await http.Response.fromStream(await request.send());
+      final body = _decode(response);
+      if (body is! Map || body['uploadId'] is! String) {
+        throw const ApiException(
+          'The evidence upload response was incomplete.',
+        );
+      }
+      return body['uploadId'] as String;
+    } on SocketException {
+      throw const ApiException(
+        'Could not upload evidence. Check your connection.',
+      );
+    } on http.ClientException {
+      throw const ApiException('Evidence upload failed. Please try again.');
+    }
+  }
+
   Future<String> uploadPublicImage(File image) async {
     final sourceBytes = await image.readAsBytes();
     final decoded = img.decodeImage(sourceBytes);
