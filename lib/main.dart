@@ -1839,11 +1839,23 @@ class IssueCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 5),
                     Expanded(
-                      child: Text(
-                        author,
-                        style: const TextStyle(
-                          color: Color(0xFF667085),
-                          fontSize: 11,
+                      child: InkWell(
+                        onTap: user is Map && user['id'] is String
+                            ? () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => PublicProfileScreen(
+                                    userId: user['id'] as String,
+                                  ),
+                                ),
+                              )
+                            : null,
+                        child: Text(
+                          author,
+                          style: const TextStyle(
+                            color: Color(0xFF667085),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ),
