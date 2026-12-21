@@ -17,6 +17,7 @@ import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'api_service.dart';
 import 'feed_cache.dart';
@@ -5631,81 +5632,6 @@ class _CommentsSheetState extends State<CommentsSheet>
     );
   }
 
-  Future<void> _showEmojiPicker() async {
-    const emojis = [
-      '😀',
-      '😃',
-      '😄',
-      '😁',
-      '😆',
-      '😂',
-      '🤣',
-      '😊',
-      '😍',
-      '🥰',
-      '😘',
-      '😎',
-      '😭',
-      '😢',
-      '😡',
-      '🤔',
-      '🙄',
-      '😮',
-      '🙏',
-      '👏',
-      '👍',
-      '👎',
-      '❤️',
-      '🔥',
-      '🎉',
-      '💯',
-      '✨',
-      '🌱',
-      '🇮🇳',
-      '🏠',
-      '🚧',
-      '🆘',
-      '💪',
-      '🤝',
-      '🫡',
-      '🙂',
-    ];
-    final selected = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: emojis
-                .map(
-                  (emoji) => InkWell(
-                    onTap: () => Navigator.pop(sheetContext, emoji),
-                    borderRadius: BorderRadius.circular(12),
-                    child: Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: Text(emoji, style: const TextStyle(fontSize: 27)),
-                    ),
-                  ),
-                )
-                .toList(),
-          ),
-        ),
-      ),
-    );
-    if (selected == null || !mounted) return;
-    final selection = text.selection;
-    final cursor = selection.isValid
-        ? selection.baseOffset.clamp(0, text.text.length)
-        : text.text.length;
-    final updated = text.text.replaceRange(cursor, cursor, selected);
-    text.value = TextEditingValue(
-      text: updated,
-      selection: TextSelection.collapsed(offset: cursor + selected.length),
-    );
-  }
 
   void _insertMention(Map<String, dynamic> user) {
     final username = user['username']?.toString();
@@ -6154,14 +6080,6 @@ class _CommentsSheetState extends State<CommentsSheet>
                             vertical: 15,
                           ),
                         ),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Add emoji',
-                      onPressed: sending ? null : _showEmojiPicker,
-                      icon: const Icon(
-                        Icons.emoji_emotions_outlined,
-                        color: green,
                       ),
                     ),
                     IconButton(
@@ -6838,6 +6756,40 @@ class _ReportScreenState extends State<ReportScreen> {
     }
   }
 
+  Future<void> _handleKeyboardInsertedMedia(
+    KeyboardInsertedContent content,
+  ) async {
+    if (busy || _additionalImages.length + _extraMedia.length >= 7) return;
+    if (content.mimeType != 'image/gif') {
+      if (mounted) {
+        setState(() => error = 'Only GIF images can be attached from the keyboard.');
+      }
+      return;
+    }
+    final bytes = content.data;
+    if (bytes == null || bytes.isEmpty) {
+      if (mounted) {
+        setState(() => error = 'This keyboard did not provide GIF data. Try sharing the GIF from your keyboard again.');
+      }
+      return;
+    }
+    if (bytes.length > 10 * 1024 * 1024) {
+      if (mounted) setState(() => error = 'Each media attachment must be 10 MB or smaller.');
+      return;
+    }
+    final directory = await getTemporaryDirectory();
+    final file = File('${directory.path}/fmi_keyboard_${_uuid.v4()}.gif');
+    await file.writeAsBytes(bytes, flush: true);
+    if (!mounted) {
+      await file.delete();
+      return;
+    }
+    setState(() {
+      _extraMedia.add(file);
+      error = null;
+    });
+  }
+
   Future<void> pickExtraMedia() async {
     if (busy || _additionalImages.length + _extraMedia.length >= 7) return;
     final picked = await picker.pickMedia(imageQuality: 92);
@@ -7369,6 +7321,10 @@ class _ReportScreenState extends State<ReportScreen> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: description,
+                contentInsertionConfiguration: ContentInsertionConfiguration(
+                  allowedMimeTypes: const ['image/gif'],
+                  onContentInserted: _handleKeyboardInsertedMedia,
+                ),
                 minLines: 3,
                 maxLines: 5,
                 maxLength: 2000,
