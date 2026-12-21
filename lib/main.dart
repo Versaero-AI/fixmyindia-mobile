@@ -5501,6 +5501,9 @@ class _CommentsSheetState extends State<CommentsSheet>
   final DurableActionQueue _actionQueue = DurableActionQueue();
   String? _commentOwnerId;
   String? _replyToCommentId;
+  Timer? _mentionTimer;
+  List<Map<String, dynamic>> _mentionSuggestions = [];
+  String _mentionQuery = '';
   late Future<void> _identityReady;
 
   @override
@@ -5524,8 +5527,62 @@ class _CommentsSheetState extends State<CommentsSheet>
 
   @override
   void dispose() {
+    _mentionTimer?.cancel();
     text.dispose();
     super.dispose();
+  }
+
+  void _checkMention(String value) {
+    final cursor = text.selection.isValid
+        ? text.selection.baseOffset
+        : value.length;
+    final beforeCursor = value.substring(0, cursor.clamp(0, value.length));
+    final match = RegExp(r'(?:^|\s)@([a-zA-Z0-9_]{1,20})$')
+        .firstMatch(beforeCursor);
+    _mentionTimer?.cancel();
+    if (match == null) {
+      if (_mentionSuggestions.isNotEmpty && mounted)
+        setState(() => _mentionSuggestions = []);
+      return;
+    }
+    final query = match.group(1)!.toLowerCase();
+    _mentionQuery = query;
+    _mentionTimer = Timer(const Duration(milliseconds: 250), () async {
+      try {
+        final result = await api.get(
+          '/users/mention-suggestions?q=${Uri.encodeQueryComponent(query)}',
+        );
+        if (!mounted || _mentionQuery != query) return;
+        final rows = result is List
+            ? result
+                  .whereType<Map>()
+                  .map((e) => Map<String, dynamic>.from(e))
+                  .toList()
+            : <Map<String, dynamic>>[];
+        setState(() => _mentionSuggestions = rows);
+      } catch (_) {
+        if (mounted && _mentionQuery == query)
+          setState(() => _mentionSuggestions = []);
+      }
+    });
+  }
+
+  void _insertMention(Map<String, dynamic> user) {
+    final username = user['username']?.toString();
+    if (username == null || username.isEmpty) return;
+    final cursor = text.selection.isValid
+        ? text.selection.baseOffset
+        : text.text.length;
+    final before = text.text.substring(0, cursor.clamp(0, text.text.length));
+    final after = text.text.substring(cursor.clamp(0, text.text.length));
+    final updated =
+        before.replaceFirst(RegExp(r'@[a-zA-Z0-9_]{1,20}$'), '@$username ') +
+        after;
+    text.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(offset: updated.length - after.length),
+    );
+    setState(() => _mentionSuggestions = []);
   }
 
   Future<dynamic> _loadComments() async {
@@ -5886,6 +5943,38 @@ class _CommentsSheetState extends State<CommentsSheet>
                   },
                 ),
               ),
+              if (_mentionSuggestions.isNotEmpty)
+                Container(
+                  constraints: const BoxConstraints(maxHeight: 190),
+                  margin: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    border: Border.all(color: const Color(0xFFE2EAE4)),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: _mentionSuggestions.length,
+                    itemBuilder: (context, index) {
+                      final person = _mentionSuggestions[index];
+                      return ListTile(
+                        dense: true,
+                        leading: const CircleAvatar(
+                          radius: 15,
+                          child: Icon(Icons.person, size: 17),
+                        ),
+                        title: Text(
+                          (person['displayName'] ??
+                                  person['username'] ??
+                                  'User')
+                              .toString(),
+                        ),
+                        subtitle: Text('@${person['username'] ?? ''}'),
+                        onTap: () => _insertMention(person),
+                      );
+                    },
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
                 child: Row(
@@ -5893,6 +5982,7 @@ class _CommentsSheetState extends State<CommentsSheet>
                     Expanded(
                       child: TextField(
                         controller: text,
+                        onChanged: _checkMention,
                         textInputAction: TextInputAction.send,
                         minLines: 1,
                         maxLines: 4,
