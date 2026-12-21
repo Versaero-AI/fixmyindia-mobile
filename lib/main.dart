@@ -49,6 +49,35 @@ import 'support_staff_screen.dart';
 
 final picker = ImagePicker();
 
+const MethodChannel _keyboardMediaChannel =
+    MethodChannel('in.fixmyindia/keyboard_media');
+
+Future<Uint8List?> _keyboardInsertedGifBytes(
+  KeyboardInsertedContent content,
+) async {
+  if (content.mimeType.toLowerCase() != 'image/gif') return null;
+  Uint8List? bytes = content.data;
+  if (bytes == null || bytes.isEmpty) {
+    final uri = content.uri;
+    if (!uri.startsWith('content://')) return null;
+    bytes = await _keyboardMediaChannel.invokeMethod<Uint8List>(
+      'readContentUri',
+      <String, Object>{'uri': uri},
+    );
+  }
+  if (bytes == null || bytes.isEmpty || bytes.length > 10 * 1024 * 1024) {
+    return null;
+  }
+  final isGif87a = bytes.length >= 6 &&
+      bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46 &&
+      bytes[3] == 0x38 && bytes[4] == 0x37 && bytes[5] == 0x61;
+  final isGif89a = bytes.length >= 6 &&
+      bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46 &&
+      bytes[3] == 0x38 && bytes[4] == 0x39 && bytes[5] == 0x61;
+  return isGif87a || isGif89a ? bytes : null;
+}
+
+
 const ink = Color(0xFF172B4D);
 const green = Color(0xFF16845B);
 const canvas = Color(0xFFF5F7F5);
@@ -5817,12 +5846,19 @@ class _CommentsSheetState extends State<CommentsSheet>
 
   Future<void> _insertCommentMedia(KeyboardInsertedContent content) async {
     if (content.mimeType != 'image/gif' || _commentMedia.length >= 4) return;
-    final bytes = content.data;
-    if (bytes == null || bytes.isEmpty) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('This keyboard did not provide GIF data. Use the attachment button instead.')));
+    Uint8List? bytes;
+    try {
+      bytes = await _keyboardInsertedGifBytes(content);
+    } on PlatformException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message ?? 'Could not read this keyboard GIF.')),
+      );
       return;
     }
-    if (bytes.length > 10 * 1024 * 1024) return;
+    if (bytes == null) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not read a valid GIF from this keyboard. Use the attachment button instead.')));
+      return;
+    }
     final directory = await getTemporaryDirectory();
     final file = File('${directory.path}/fmi_comment_${_commentUuid.v4()}.gif');
     await file.writeAsBytes(bytes, flush: true);
@@ -6930,15 +6966,15 @@ class _ReportScreenState extends State<ReportScreen> {
       }
       return;
     }
-    final bytes = content.data;
-    if (bytes == null || bytes.isEmpty) {
-      if (mounted) {
-        setState(() => error = 'This keyboard did not provide GIF data. Try sharing the GIF from your keyboard again.');
-      }
+    Uint8List? bytes;
+    try {
+      bytes = await _keyboardInsertedGifBytes(content);
+    } on PlatformException catch (e) {
+      if (mounted) setState(() => error = e.message ?? 'Could not read this keyboard GIF.');
       return;
     }
-    if (bytes.length > 10 * 1024 * 1024) {
-      if (mounted) setState(() => error = 'Each media attachment must be 10 MB or smaller.');
+    if (bytes == null) {
+      if (mounted) setState(() => error = 'Could not read a valid GIF from this keyboard. Try the attachment button instead.');
       return;
     }
     final directory = await getTemporaryDirectory();
