@@ -5204,8 +5204,7 @@ class _PostMediaItemState extends State<_PostMediaItem> {
       media = Image.network(
         widget.path,
         width: double.infinity,
-        height: 300,
-        fit: BoxFit.contain,
+        fit: BoxFit.fitWidth,
         filterQuality: FilterQuality.medium,
         loadingBuilder: (_, child, progress) => progress == null
             ? child
@@ -5226,11 +5225,11 @@ class _PostMediaItemState extends State<_PostMediaItem> {
     }
     return Container(
       width: double.infinity,
-      constraints: const BoxConstraints(minHeight: 100, maxHeight: 340),
       color: const Color(0xFFF1F4F2),
       child: Stack(
+        alignment: Alignment.center,
         children: [
-          Positioned.fill(child: Center(child: media)),
+          SizedBox(width: double.infinity, child: media),
           if (widget.multiple)
             Positioned(
               right: 8,
@@ -5632,13 +5631,13 @@ class _IssueAction extends StatelessWidget {
 class IssueCameraScreen extends StatefulWidget {
   const IssueCameraScreen({
     super.key,
-    required this.latitude,
-    required this.longitude,
-    required this.address,
+    this.latitude,
+    this.longitude,
+    this.address = 'GPS location will be attached to this photo.',
   });
 
-  final double latitude;
-  final double longitude;
+  final double? latitude;
+  final double? longitude;
   final String address;
 
   @override
@@ -5652,7 +5651,10 @@ class _IssueCameraScreenState extends State<IssueCameraScreen>
   CameraDescription? selectedCamera;
   bool loading = true;
   bool flashOn = false;
+  bool _appResumed = true;
   int _cameraGeneration = 0;
+  final Set<CameraController> _disposedControllers = {};
+  final Map<CameraController, Future<void>> _cameraDisposals = {};
   String? error;
 
   @override
@@ -5671,6 +5673,7 @@ class _IssueCameraScreenState extends State<IssueCameraScreen>
       selectedCamera = rear.isNotEmpty
           ? rear.first
           : (cameras.isNotEmpty ? cameras.first : null);
+      if (!mounted || !_appResumed) return;
       if (selectedCamera == null)
         throw const ApiException('No camera is available on this device.');
       await _initialize(selectedCamera!);
@@ -5683,16 +5686,35 @@ class _IssueCameraScreenState extends State<IssueCameraScreen>
     }
   }
 
+  Future<void> _disposeCameraController(CameraController target) async {
+    final pending = _cameraDisposals[target];
+    if (pending != null) {
+      await pending;
+      return;
+    }
+    if (_disposedControllers.contains(target)) return;
+    _disposedControllers.add(target);
+    final disposal = target.dispose();
+    _cameraDisposals[target] = disposal;
+    try {
+      await disposal;
+    } finally {
+      _cameraDisposals.remove(target);
+    }
+  }
+
   Future<void> _initialize(CameraDescription description) async {
     final generation = ++_cameraGeneration;
     final old = controller;
     controller = null;
     if (mounted) setState(() => loading = true);
-    await old?.dispose();
+    if (old != null) await _disposeCameraController(old);
     if (!mounted || generation != _cameraGeneration) return;
     final next = CameraController(
       description,
-      ResolutionPreset.high,
+      // Medium is sufficient for issue evidence and opens much faster on
+      // mid-range phones while keeping image detail useful for moderation.
+      ResolutionPreset.medium,
       enableAudio: false,
       imageFormatGroup: ImageFormatGroup.jpeg,
     );
@@ -5702,13 +5724,17 @@ class _IssueCameraScreenState extends State<IssueCameraScreen>
       await next.initialize();
       if (!mounted || generation != _cameraGeneration) {
         if (identical(controller, next)) controller = null;
-        await next.dispose();
+        await _disposeCameraController(next);
         return;
       }
-      await next.setFlashMode(flashOn ? FlashMode.torch : FlashMode.off);
+      // Flash support varies by lens/device. A flash-mode failure must not
+      // tear down an otherwise usable camera preview.
+      try {
+        await next.setFlashMode(flashOn ? FlashMode.torch : FlashMode.off);
+      } catch (_) {}
       if (!mounted || generation != _cameraGeneration) {
         if (identical(controller, next)) controller = null;
-        await next.dispose();
+        await _disposeCameraController(next);
         return;
       }
       setState(() {
@@ -5717,22 +5743,27 @@ class _IssueCameraScreenState extends State<IssueCameraScreen>
       });
     } catch (_) {
       if (identical(controller, next)) controller = null;
-      await next.dispose();
+      await _disposeCameraController(next);
       rethrow;
     }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final current = controller;
-    if (current == null) return;
     if (state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.paused) {
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _appResumed = false;
+      // Invalidate in-flight camera discovery, initialization and capture
+      // continuations even when the controller has not been assigned yet.
+      _cameraGeneration++;
+      final current = controller;
       controller = null;
-      unawaited(current.dispose());
+      if (current != null) unawaited(_disposeCameraController(current));
       if (mounted) setState(() => loading = true);
-    } else if (state == AppLifecycleState.resumed && selectedCamera != null) {
-      unawaited(_initialize(selectedCamera!));
+    } else if (state == AppLifecycleState.resumed) {
+      _appResumed = true;
+      if (selectedCamera != null) unawaited(_initialize(selectedCamera!));
     }
   }
 
@@ -5742,7 +5773,11 @@ class _IssueCameraScreenState extends State<IssueCameraScreen>
     final next = !flashOn;
     try {
       await current.setFlashMode(next ? FlashMode.torch : FlashMode.off);
-      if (mounted) setState(() => flashOn = next);
+      if (mounted &&
+          identical(controller, current) &&
+          current.value.isInitialized) {
+        setState(() => flashOn = next);
+      }
     } catch (_) {}
   }
 
@@ -5768,15 +5803,26 @@ class _IssueCameraScreenState extends State<IssueCameraScreen>
     final current = controller;
     if (current == null ||
         !current.value.isInitialized ||
-        current.value.isTakingPicture)
+        current.value.isTakingPicture ||
+        loading) {
       return;
+    }
+    final generation = _cameraGeneration;
     try {
       final photo = await current.takePicture();
-      if (mounted) Navigator.of(context).pop(File(photo.path));
+      if (mounted &&
+          generation == _cameraGeneration &&
+          identical(controller, current)) {
+        Navigator.of(context).pop(File(photo.path));
+      }
     } catch (e) {
-      if (mounted)
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Could not take photo: $e')));
+      if (mounted && generation == _cameraGeneration) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not take photo. Please try again.'),
+          ),
+        );
+      }
     }
   }
 
@@ -5786,7 +5832,7 @@ class _IssueCameraScreenState extends State<IssueCameraScreen>
     WidgetsBinding.instance.removeObserver(this);
     final current = controller;
     controller = null;
-    unawaited(current?.dispose());
+    if (current != null) unawaited(_disposeCameraController(current));
     super.dispose();
   }
 
@@ -5878,13 +5924,19 @@ class _IssueCameraScreenState extends State<IssueCameraScreen>
                           fontSize: 11,
                         ),
                       ),
-                      Text(
-                        '${widget.latitude.toStringAsFixed(5)}, ${widget.longitude.toStringAsFixed(5)}  •  ${DateFormat('dd MMM yyyy, HH:mm').format(DateTime.now())}',
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 10,
+                      if (widget.latitude != null && widget.longitude != null)
+                        Text(
+                          '${widget.latitude!.toStringAsFixed(5)}, ${widget.longitude!.toStringAsFixed(5)}  •  ${DateFormat('dd MMM yyyy, HH:mm').format(DateTime.now())}',
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 10,
+                          ),
+                        )
+                      else
+                        const Text(
+                          'GPS evidence will be attached automatically',
+                          style: TextStyle(color: Colors.white70, fontSize: 10),
                         ),
-                      ),
                     ],
                   ),
                 ),
@@ -6849,9 +6901,6 @@ class _ReportScreenState extends State<ReportScreen> {
   String _clientRequestId = '';
   File? image;
   final List<File> _additionalImages = [];
-  final List<File> _extraMedia = [];
-  final Map<String, String> _uploadedMediaPaths = {};
-  final Map<String, String> _mediaUploadRequestIds = {};
   final Map<String, String> _uploadedAttachmentPaths = {};
   final Map<String, String> _attachmentUploadRequestIds = {};
   String? _uploadedImagePath;
@@ -7105,7 +7154,22 @@ class _ReportScreenState extends State<ReportScreen> {
   }
 
   Future<File?> _captureAndStampEvidence() async {
-    final position = await getPosition();
+    // Start GPS acquisition, but do not make the user wait for location and
+    // reverse geocoding before the camera preview appears.
+    final positionFuture = getPosition().then<Position?>(
+      (position) => position,
+      onError: (Object _) => null,
+    );
+    final picked = await Navigator.of(
+      context,
+    ).push<File>(MaterialPageRoute(builder: (_) => const IssueCameraScreen()));
+    if (picked == null || !mounted) return null;
+    final position = await positionFuture;
+    if (position == null) {
+      throw const ApiException(
+        'Could not determine the photo location. Check GPS permission and try again.',
+      );
+    }
     final marks = await Geocoding().placemarkFromCoordinates(
       position.latitude,
       position.longitude,
@@ -7129,65 +7193,110 @@ class _ReportScreenState extends State<ReportScreen> {
             .where((v) => v.isNotEmpty)
             .toSet()
             .join(', ');
-    final picked = await Navigator.of(context).push<File>(
-      MaterialPageRoute(
-        builder: (_) => IssueCameraScreen(
-          latitude: position.latitude,
-          longitude: position.longitude,
-          address: address.isEmpty ? '$city, $state' : address,
-        ),
-      ),
-    );
-    if (picked == null || !mounted) return null;
     final capturedAt = DateTime.now();
     final decoded = img.decodeImage(await picked.readAsBytes());
     if (decoded == null)
       throw const ApiException(
         'Could not process the captured photo. Please retake it.',
       );
-    final y = decoded.height - 76;
+    // A compact evidence footer keeps the address and capture metadata
+    // readable while giving the map its own space. Text never runs underneath
+    // the map thumbnail, including on narrow portrait photos.
+    final miniMap = await _loadEvidenceMiniMap(position);
+    final panelWidth = (decoded.width * 0.23).round().clamp(88, 184).toInt();
+    final panelHeight = (panelWidth * 0.64).round().clamp(54, 118).toInt();
+    final bandHeight = math.max(142, panelHeight + 48).clamp(142, 190).toInt();
+    final bandTop = math.max(0, decoded.height - bandHeight).toInt();
+    final mapX = math.max(8, decoded.width - panelWidth - 16).toInt();
+    final mapY = bandTop + 12;
+    final textRight = math.max(8, mapX - 18).toInt();
+    final textWidth = math.max(1, textRight - 20).toInt();
+    final displayAddress = (address.isEmpty ? '$city, $state' : address).trim();
+    final maxAddressChars = math.max(12, (textWidth / 7.2).floor()).toInt();
+    final words = displayAddress.split(RegExp(r'\s+'));
+    final addressLines = <String>[];
+    var line = '';
+    for (final word in words) {
+      final candidate = line.isEmpty ? word : '$line $word';
+      if (candidate.length > maxAddressChars && line.isNotEmpty) {
+        addressLines.add(line);
+        line = word;
+      } else {
+        line = candidate;
+      }
+      if (addressLines.length == 2) break;
+    }
+    if (addressLines.length < 2 && line.isNotEmpty) addressLines.add(line);
+    if (addressLines.length > 2)
+      addressLines.removeRange(2, addressLines.length);
+    if (addressLines.length == 2 &&
+        addressLines.last.length > maxAddressChars) {
+      addressLines[1] = '${addressLines[1].substring(0, maxAddressChars - 1)}…';
+    }
     img.fillRect(
       decoded,
       x1: 0,
-      y1: y,
+      y1: bandTop,
       x2: decoded.width - 1,
       y2: decoded.height - 1,
-      color: img.ColorRgba8(0, 0, 0, 190),
+      color: img.ColorRgba8(8, 22, 34, 224),
+    );
+    img.fillRect(
+      decoded,
+      x1: 0,
+      y1: bandTop,
+      x2: math.min(decoded.width - 1, 6),
+      y2: decoded.height - 1,
+      color: img.ColorRgb8(22, 132, 91),
     );
     img.drawString(
       decoded,
-      'FIXMYINDIA  •  ${address.isEmpty ? '$city, $state' : address}',
-      font: img.arial24,
+      'FIXMYINDIA  •  FIELD PHOTO',
+      font: img.arial14,
       x: 18,
-      y: y + 8,
-      color: img.ColorRgb8(255, 255, 255),
+      y: bandTop + 10,
+      color: img.ColorRgb8(174, 240, 211),
+    );
+    for (var i = 0; i < addressLines.length; i++) {
+      img.drawString(
+        decoded,
+        addressLines[i],
+        font: img.arial14,
+        x: 18,
+        y: bandTop + 38 + i * 22,
+        color: img.ColorRgb8(255, 255, 255),
+      );
+    }
+    final metaY = bandTop + 88;
+    img.drawString(
+      decoded,
+      'GPS  ${position.latitude.toStringAsFixed(5)}, ${position.longitude.toStringAsFixed(5)}',
+      font: img.arial14,
+      x: 18,
+      y: metaY,
+      color: img.ColorRgb8(220, 231, 237),
     );
     img.drawString(
       decoded,
-      '${position.latitude.toStringAsFixed(5)}, ${position.longitude.toStringAsFixed(5)}  •  ${DateFormat('dd MMM yyyy, HH:mm').format(capturedAt)}',
-      font: img.arial24,
+      DateFormat('dd MMM yyyy  •  HH:mm').format(capturedAt),
+      font: img.arial14,
       x: 18,
-      y: y + 42,
-      color: img.ColorRgb8(255, 255, 255),
+      y: metaY + 19,
+      color: img.ColorRgb8(220, 231, 237),
     );
-    // Add a small map tile with a location pin. Tile retrieval is best-effort:
-    // evidence capture still succeeds offline, with a coordinate-grid fallback.
-    final miniMap = await _loadEvidenceMiniMap(position);
-    final panelWidth = math.min(168, math.max(1, decoded.width - 16));
-    final panelHeight = math.min(108, math.max(1, decoded.height - 90));
-    final mapX = math.max(8, decoded.width - panelWidth - 16);
-    final mapY = math.max(8, decoded.height - panelHeight - 82);
+    // Map tile retrieval is best-effort. The location and coordinates remain
+    // visible even when offline and a neat grid map is used as a fallback.
+    img.fillRect(
+      decoded,
+      x1: mapX - 3,
+      y1: mapY - 3,
+      x2: math.min(decoded.width - 1, mapX + panelWidth + 3),
+      y2: math.min(decoded.height - 1, mapY + panelHeight + 18),
+      color: img.ColorRgb8(245, 249, 247),
+    );
     final boundedMap = miniMap == null
         ? null
         : img.copyResize(miniMap, width: panelWidth, height: panelHeight);
-    img.fillRect(
-      decoded,
-      x1: mapX - 4,
-      y1: mapY - 4,
-      x2: math.min(decoded.width - 1, mapX + panelWidth + 4),
-      y2: math.min(decoded.height - 1, mapY + panelHeight + 16),
-      color: img.ColorRgb8(255, 255, 255),
-    );
     if (boundedMap != null) {
       img.compositeImage(decoded, boundedMap, dstX: mapX, dstY: mapY);
     } else {
@@ -7199,8 +7308,8 @@ class _ReportScreenState extends State<ReportScreen> {
         y2: math.min(decoded.height - 1, mapY + panelHeight - 1),
         color: img.ColorRgb8(232, 239, 235),
       );
-      for (var line = 1; line < 5; line++) {
-        final offset = (line * panelWidth / 5).round();
+      for (var grid = 1; grid < 5; grid++) {
+        final offset = (grid * panelWidth / 5).round();
         img.drawLine(
           decoded,
           x1: math.min(decoded.width - 1, mapX + offset),
@@ -7208,7 +7317,7 @@ class _ReportScreenState extends State<ReportScreen> {
           x2: math.min(decoded.width - 1, mapX + offset),
           y2: math.min(decoded.height - 1, mapY + panelHeight - 1),
           color: img.ColorRgb8(190, 205, 196),
-          thickness: 2,
+          thickness: 1,
         );
         img.drawLine(
           decoded,
@@ -7217,24 +7326,24 @@ class _ReportScreenState extends State<ReportScreen> {
           x2: math.min(decoded.width - 1, mapX + panelWidth - 1),
           y2: math.min(decoded.height - 1, mapY + offset),
           color: img.ColorRgb8(190, 205, 196),
-          thickness: 2,
+          thickness: 1,
         );
       }
       img.drawCircle(
         decoded,
         x: math.min(decoded.width - 1, mapX + panelWidth ~/ 2),
         y: math.min(decoded.height - 1, mapY + panelHeight ~/ 2),
-        radius: 8,
+        radius: 6,
         color: img.ColorRgb8(210, 35, 45),
       );
     }
     img.drawString(
       decoded,
-      '© OpenStreetMap',
+      'MAP  •  © OpenStreetMap',
       font: img.arial14,
-      x: mapX + 3,
-      y: math.min(decoded.height - 14, mapY + panelHeight - 14),
-      color: img.ColorRgb8(20, 30, 25),
+      x: mapX + 2,
+      y: math.min(decoded.height - 14, mapY + panelHeight + 3),
+      color: img.ColorRgb8(28, 48, 40),
     );
     await picked.writeAsBytes(img.encodeJpg(decoded, quality: 90), flush: true);
     _lastEvidencePosition = position;
@@ -7479,85 +7588,6 @@ class _ReportScreenState extends State<ReportScreen> {
     }
   }
 
-  Future<void> _handleKeyboardInsertedMedia(
-    KeyboardInsertedContent content,
-  ) async {
-    if (busy || _additionalImages.length + _extraMedia.length >= 7) return;
-    if (content.mimeType != 'image/gif') {
-      if (mounted) {
-        setState(
-          () => error = 'Only GIF images can be attached from the keyboard.',
-        );
-      }
-      return;
-    }
-    Uint8List? bytes;
-    try {
-      bytes = await _keyboardInsertedGifBytes(content);
-    } on PlatformException catch (e) {
-      if (mounted)
-        setState(
-          () => error = e.message ?? 'Could not read this keyboard GIF.',
-        );
-      return;
-    }
-    if (bytes == null) {
-      if (mounted)
-        setState(
-          () => error = 'Could not read a valid GIF from this keyboard. Try the attachment button instead.',
-        );
-      return;
-    }
-    final directory = await getTemporaryDirectory();
-    final file = File('${directory.path}/fmi_keyboard_${_uuid.v4()}.gif');
-    await file.writeAsBytes(bytes, flush: true);
-    if (!mounted) {
-      await file.delete();
-      return;
-    }
-    setState(() {
-      _extraMedia.add(file);
-      error = null;
-    });
-  }
-
-  Future<void> pickExtraMedia() async {
-    if (busy || _additionalImages.length + _extraMedia.length >= 7) return;
-    final picked = await picker.pickMedia(imageQuality: 92);
-    if (picked == null || !mounted) return;
-    final file = File(picked.path);
-    final extension = picked.path.split('.').last.toLowerCase();
-    if (!{
-      'gif',
-      'mp4',
-      'm4v',
-      'jpg',
-      'jpeg',
-      'png',
-      'webp',
-    }.contains(extension)) {
-      setState(() => error = 'Choose a GIF, MP4 video, or supported image.');
-      return;
-    }
-    if (await file.length() > 10 * 1024 * 1024) {
-      setState(() => error = 'Each media attachment must be 10 MB or smaller.');
-      return;
-    }
-    setState(() {
-      _extraMedia.add(file);
-      error = null;
-    });
-  }
-
-  void removeExtraMedia(int index) {
-    if (busy) return;
-    setState(() {
-      final removed = _extraMedia.removeAt(index);
-      _uploadedMediaPaths.remove(removed.path);
-      _mediaUploadRequestIds.remove(removed.path);
-    });
-  }
-
   void removeAdditionalImage(int index) {
     if (busy) return;
     setState(() {
@@ -7611,9 +7641,6 @@ class _ReportScreenState extends State<ReportScreen> {
     setState(() {
       image = null;
       _additionalImages.clear();
-      _extraMedia.clear();
-      _uploadedMediaPaths.clear();
-      _mediaUploadRequestIds.clear();
       _evidenceMetadata.clear();
       _uploadedAttachmentPaths.clear();
       _uploadedImagePath = null;
@@ -7694,17 +7721,6 @@ class _ReportScreenState extends State<ReportScreen> {
               ),
             );
         attachmentPaths.add(attachmentPath);
-      }
-      for (final file in _extraMedia) {
-        final mediaPath = _uploadedMediaPaths[file.path] ??= await api
-            .uploadPublicMedia(
-              file,
-              uploadRequestId: _mediaUploadRequestIds.putIfAbsent(
-                file.path,
-                _uuid.v4,
-              ),
-            );
-        attachmentPaths.add(mediaPath);
       }
       await _draftStore.save(
         category: category.text.trim(),
@@ -7830,7 +7846,8 @@ class _ReportScreenState extends State<ReportScreen> {
                     children: [
                       Image.file(
                         image!,
-                        fit: BoxFit.contain,
+                        width: double.infinity,
+                        fit: BoxFit.fitWidth,
                         alignment: Alignment.center,
                       ),
                       Positioned(
@@ -7863,15 +7880,6 @@ class _ReportScreenState extends State<ReportScreen> {
                   label: Text('Add photos (${1 + _additionalImages.length}/8)'),
                 ),
                 const SizedBox(width: 6),
-                OutlinedButton.icon(
-                  onPressed:
-                      busy ||
-                          1 + _additionalImages.length + _extraMedia.length >= 8
-                      ? null
-                      : pickExtraMedia,
-                  icon: const Icon(Icons.perm_media_outlined),
-                  label: const Text('GIF / video'),
-                ),
                 const SizedBox(width: 8),
                 const Expanded(
                   child: Text(
@@ -7880,61 +7888,6 @@ class _ReportScreenState extends State<ReportScreen> {
                   ),
                 ),
               ],
-            ),
-          ),
-        if (_extraMedia.isNotEmpty)
-          SizedBox(
-            height: 104,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: _extraMedia.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                final file = _extraMedia[index];
-                final ext = file.path.split('.').last.toLowerCase();
-                final isVideo = ext == 'mp4' || ext == 'm4v';
-                return Stack(
-                  children: [
-                    Container(
-                      width: 104,
-                      height: 104,
-                      clipBehavior: Clip.antiAlias,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEAF0EC),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: isVideo
-                          ? const Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  Icons.play_circle_fill,
-                                  size: 34,
-                                  color: green,
-                                ),
-                                Text(
-                                  'Video',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ],
-                            )
-                          : Image.file(file, fit: BoxFit.cover),
-                    ),
-                    Positioned(
-                      right: 0,
-                      top: 0,
-                      child: IconButton.filledTonal(
-                        visualDensity: VisualDensity.compact,
-                        onPressed: busy ? null : () => removeExtraMedia(index),
-                        icon: const Icon(Icons.close, size: 16),
-                      ),
-                    ),
-                  ],
-                );
-              },
             ),
           ),
         if (_additionalImages.isNotEmpty)
@@ -8052,10 +8005,6 @@ class _ReportScreenState extends State<ReportScreen> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: description,
-                contentInsertionConfiguration: ContentInsertionConfiguration(
-                  allowedMimeTypes: const ['image/gif'],
-                  onContentInserted: _handleKeyboardInsertedMedia,
-                ),
                 minLines: 3,
                 maxLines: 5,
                 maxLength: 2000,
@@ -8587,7 +8536,8 @@ class ProfileScreen extends StatefulWidget {
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends State<ProfileScreen> {
+class _ProfileScreenState extends State<ProfileScreen>
+    with RealtimeRefreshMixin<ProfileScreen> {
   late Future<List<dynamic>> me;
   late Future<List<dynamic>> followers;
   late Future<List<dynamic>> following;
@@ -8597,6 +8547,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void initState() {
     super.initState();
     refresh();
+    startRealtimeRefresh();
+  }
+
+  @override
+  bool shouldRefreshForRealtimeEvent(Map<String, dynamic> event) =>
+      event['type'] == 'domain_invalidation' && event['domain'] == 'post';
+
+  @override
+  void onRealtimeRefresh() {
+    setState(refresh);
   }
 
   void refresh() {
