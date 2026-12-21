@@ -6049,6 +6049,8 @@ class _CommentsSheetState extends State<CommentsSheet>
   final text = TextEditingController();
   late Future<dynamic> comments;
   bool sending = false;
+  final Set<String> _likeRequestsInFlight = {};
+  final Map<String, Map<String, dynamic>> _likeOverrides = {};
   String? _pendingRequestId;
   String? _pendingRequestText;
   List<String>? _pendingRequestAttachments;
@@ -6219,6 +6221,87 @@ class _CommentsSheetState extends State<CommentsSheet>
       if (cached.isNotEmpty) return cached;
       rethrow;
     }
+  }
+
+  Future<void> _toggleCommentLike(Map<String, dynamic> item) async {
+    final id = item['id']?.toString() ?? '';
+    if (id.isEmpty || _likeRequestsInFlight.contains(id)) return;
+    final current = _likeOverrides[id] ?? item;
+    final wasLiked = current['likedByMe'] == true;
+    final oldCount = (current['likeCount'] as num?)?.toInt() ?? 0;
+    final nextLiked = !wasLiked;
+    _likeRequestsInFlight.add(id);
+    setState(() {
+      _likeOverrides[id] = {
+        'likedByMe': nextLiked,
+        'likeCount': (oldCount + (nextLiked ? 1 : -1)).clamp(0, 1 << 30),
+      };
+    });
+    try {
+      final result = nextLiked
+          ? await api.post('/comments/$id/like', {})
+          : await api.delete('/comments/$id/like');
+      if (result is Map) {
+        _likeOverrides[id] = {
+          'likedByMe': result['liked'] is bool ? result['liked'] : nextLiked,
+          'likeCount': result['likeCount'] is num
+              ? (result['likeCount'] as num).toInt()
+              : oldCount,
+        };
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _likeOverrides[id] = {'likedByMe': wasLiked, 'likeCount': oldCount};
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update like. ${e.toString()}')),
+        );
+      }
+    } finally {
+      _likeRequestsInFlight.remove(id);
+      if (mounted) setState(() {});
+    }
+  }
+
+  Widget _commentLikeButton(Map<String, dynamic> item, {bool compact = false}) {
+    final id = item['id']?.toString() ?? '';
+    final state = _likeOverrides[id] ?? item;
+    final liked = state['likedByMe'] == true;
+    final busy = _likeRequestsInFlight.contains(id);
+    return Material(
+      color: liked ? const Color(0xFFFFE8E8) : const Color(0xFFE7F5EE),
+      borderRadius: BorderRadius.circular(22),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(22),
+        onTap: busy ? null : () => _toggleCommentLike(item),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 8 : 11,
+            vertical: compact ? 4 : 7,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                size: compact ? 15 : 17,
+                color: liked ? Colors.redAccent : green,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                '${state['likeCount'] ?? 0}',
+                style: TextStyle(
+                  color: liked ? Colors.redAccent : ink,
+                  fontSize: compact ? 11 : 13,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _restorePendingComment() async {
@@ -6449,9 +6532,13 @@ class _CommentsSheetState extends State<CommentsSheet>
                     return ListView.builder(
                       itemCount: rows.length,
                       itemBuilder: (context, i) {
-                        final c = rows[i] is Map
+                        final c = rows[i] is Map<String, dynamic>
                             ? Map<String, dynamic>.from(rows[i] as Map)
-                            : <String, dynamic>{};
+                            : Map<String, dynamic>.from(rows[i] as Map);
+                        final cId = c['id']?.toString() ?? '';
+                        if (_likeOverrides.containsKey(cId)) {
+                          c.addAll(_likeOverrides[cId]!);
+                        }
                         final user = c['user'];
                         final avatarPath = user is Map
                             ? user['avatarPath']
@@ -6463,7 +6550,6 @@ class _CommentsSheetState extends State<CommentsSheet>
                         final replyRows = c['replies'] is List
                             ? c['replies'] as List
                             : const [];
-                        final liked = c['likedByMe'] == true;
                         final commentId = c['id']?.toString() ?? '';
                         return Padding(
                           padding: const EdgeInsets.symmetric(
@@ -6520,44 +6606,7 @@ class _CommentsSheetState extends State<CommentsSheet>
                                 child: Wrap(
                                   spacing: 14,
                                   children: [
-                                    InkWell(
-                                      onTap: () async {
-                                        try {
-                                          final result = liked
-                                              ? await api.delete(
-                                                  '/comments/$commentId/like',
-                                                )
-                                              : await api.post(
-                                                  '/comments/$commentId/like',
-                                                  {},
-                                                );
-                                          if (result is Map) {
-                                            c['likedByMe'] = result['liked'];
-                                            c['likeCount'] =
-                                                result['likeCount'];
-                                          }
-                                          if (mounted)
-                                            setState(
-                                              () => comments = _loadComments(),
-                                            );
-                                        } catch (e) {
-                                          if (mounted)
-                                            ScaffoldMessenger.of(context)
-                                                .showSnackBar(
-                                                  SnackBar(
-                                                    content: Text(e.toString()),
-                                                  ),
-                                                );
-                                        }
-                                      },
-                                      child: Text(
-                                        '${liked ? '♥' : '♡'} ${c['likeCount'] ?? 0}',
-                                        style: TextStyle(
-                                          color: liked ? Colors.red : ink,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
+                                    _commentLikeButton(c),
                                     InkWell(
                                       onTap: () {
                                         setState(() {
@@ -6578,9 +6627,13 @@ class _CommentsSheetState extends State<CommentsSheet>
                                 ),
                               ),
                               ...replyRows.map((raw) {
-                                final reply = raw is Map
+                                final reply = raw is Map<String, dynamic>
                                     ? Map<String, dynamic>.from(raw)
-                                    : <String, dynamic>{};
+                                    : Map<String, dynamic>.from(raw as Map);
+                                final replyId = reply['id']?.toString() ?? '';
+                                if (_likeOverrides.containsKey(replyId)) {
+                                  reply.addAll(_likeOverrides[replyId]!);
+                                }
                                 final replyUser = reply['user'];
                                 final replyName = replyUser is Map
                                     ? (replyUser['displayName'] ??
@@ -6661,55 +6714,9 @@ class _CommentsSheetState extends State<CommentsSheet>
                                                   },
                                                 ),
                                               ),
-                                            InkWell(
-                                              onTap: () async {
-                                                final replyId =
-                                                    reply['id']?.toString() ??
-                                                    '';
-                                                if (replyId.isEmpty) return;
-                                                final replyLiked =
-                                                    reply['likedByMe'] == true;
-                                                try {
-                                                  final result = replyLiked
-                                                      ? await api.delete(
-                                                          '/comments/$replyId/like',
-                                                        )
-                                                      : await api.post(
-                                                          '/comments/$replyId/like',
-                                                          {},
-                                                        );
-                                                  if (result is Map) {
-                                                    reply['likedByMe'] =
-                                                        result['liked'];
-                                                    reply['likeCount'] =
-                                                        result['likeCount'];
-                                                  }
-                                                  if (mounted) setState(() {});
-                                                } catch (e) {
-                                                  if (mounted) {
-                                                    ScaffoldMessenger.of(
-                                                      context,
-                                                    ).showSnackBar(
-                                                      SnackBar(
-                                                        content: Text(
-                                                          e.toString(),
-                                                        ),
-                                                      ),
-                                                    );
-                                                  }
-                                                }
-                                              },
-                                              child: Text(
-                                                '${reply['likedByMe'] == true ? '♥' : '♡'} ${reply['likeCount'] ?? 0}',
-                                                style: TextStyle(
-                                                  color:
-                                                      reply['likedByMe'] == true
-                                                      ? Colors.red
-                                                      : Colors.grey,
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
+                                            _commentLikeButton(
+                                              reply,
+                                              compact: true,
                                             ),
                                           ],
                                         ),
