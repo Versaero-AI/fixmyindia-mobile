@@ -5856,15 +5856,16 @@ class _CommentsSheetState extends State<CommentsSheet>
           ? await _uploadCommentMedia()
           : (_pendingRequestAttachments ?? <String>[]);
       if (_pendingRequestId == null) {
-        _pendingRequestId = _commentUuid.v4();
-        _pendingRequestText = value;
-        _pendingRequestAttachments = attachments;
+        final requestId = _commentUuid.v4();
         await _actionQueue.put(
-          requestId: _pendingRequestId!,
+          requestId: requestId,
           scope: 'comment:$_commentOwnerId:${widget.postId}',
           kind: 'comment',
           payload: {'text': value, 'parentId': _replyToCommentId, 'attachments': attachments},
         );
+        _pendingRequestId = requestId;
+        _pendingRequestText = value;
+        _pendingRequestAttachments = attachments;
         _commentMedia.clear();
         _uploadedCommentMediaPaths.clear();
         _commentMediaUploadIds.clear();
