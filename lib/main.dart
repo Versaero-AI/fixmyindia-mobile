@@ -5275,17 +5275,21 @@ class IssueCard extends StatefulWidget {
 
 class _IssueCardState extends State<IssueCard> {
   Map<String, dynamic> get post => widget.post;
-  late int _supportCount;
-  bool _supportPending = false;
-  bool _hasSupported = false;
+  late int _upvoteCount;
+  int _downvoteCount = 0;
+  int? _myVote;
+  bool _votePending = false;
   bool _showPostOptions = false;
 
   @override
   void initState() {
     super.initState();
     final counts = post['_count'];
-    _supportCount = counts is Map ? (counts['votes'] as num?)?.toInt() ?? 0 : 0;
-    _hasSupported = post['myVote'] == 1;
+    _upvoteCount = counts is Map ? (counts['votes'] as num?)?.toInt() ?? 0 : 0;
+    _downvoteCount = counts is Map
+        ? (counts['downvotes'] as num?)?.toInt() ?? 0
+        : 0;
+    _myVote = (post['myVote'] as num?)?.toInt();
   }
 
   @override
@@ -5293,10 +5297,57 @@ class _IssueCardState extends State<IssueCard> {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.post, widget.post)) {
       final counts = post['_count'];
-      _supportCount = counts is Map
-          ? (counts['votes'] as num?)?.toInt() ?? _supportCount
-          : _supportCount;
-      _hasSupported = post['myVote'] == 1;
+      _upvoteCount = counts is Map
+          ? (counts['votes'] as num?)?.toInt() ?? _upvoteCount
+          : _upvoteCount;
+      _downvoteCount = counts is Map
+          ? (counts['downvotes'] as num?)?.toInt() ?? _downvoteCount
+          : _downvoteCount;
+      _myVote = (post['myVote'] as num?)?.toInt();
+    }
+  }
+
+  Future<void> _castReportVote(int vote) async {
+    if (_votePending) return;
+    final previousVote = _myVote;
+    final previousUp = _upvoteCount;
+    final previousDown = _downvoteCount;
+    final nextVote = previousVote == vote ? null : vote;
+    setState(() {
+      _votePending = true;
+      if (previousVote == 1)
+        _upvoteCount = (_upvoteCount - 1).clamp(0, 1 << 30);
+      if (previousVote == -1)
+        _downvoteCount = (_downvoteCount - 1).clamp(0, 1 << 30);
+      if (nextVote == 1) _upvoteCount++;
+      if (nextVote == -1) _downvoteCount++;
+      _myVote = nextVote;
+    });
+    try {
+      final response = await api.post('/votes/${post['id']}', {'vote': vote});
+      if (!mounted) return;
+      if (response is Map) {
+        setState(() {
+          _myVote = (response['myVote'] as num?)?.toInt();
+          if (response['upvotes'] is num)
+            _upvoteCount = (response['upvotes'] as num).toInt();
+          if (response['downvotes'] is num)
+            _downvoteCount = (response['downvotes'] as num).toInt();
+          _votePending = false;
+        });
+      } else {
+        setState(() => _votePending = false);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _myVote = previousVote;
+        _upvoteCount = previousUp;
+        _downvoteCount = previousDown;
+        _votePending = false;
+      });
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.toString())));
     }
   }
 
@@ -5328,7 +5379,7 @@ class _IssueCardState extends State<IssueCard> {
         : 'Community member';
     final counts = post['_count'];
     final comments = counts is Map ? (counts['comments'] ?? 0).toString() : '0';
-    final supports = _supportCount.toString();
+    final score = _upvoteCount - _downvoteCount;
     final created = DateTime.tryParse((post['createdAt'] ?? '').toString());
 
     final avatarPath = user is Map ? (user['avatarPath'] ?? '').toString() : '';
@@ -5468,44 +5519,32 @@ class _IssueCardState extends State<IssueCard> {
                     Row(
                       children: [
                         _IssueAction(
-                          icon: _hasSupported
-                              ? Icons.favorite
-                              : Icons.favorite_border,
-                          label: supports,
-                          onTap:
-                              post['id'] is! String ||
-                                  _supportPending ||
-                                  _hasSupported
+                          icon: _myVote == 1
+                              ? Icons.thumb_up
+                              : Icons.thumb_up_outlined,
+                          label: '$_upvoteCount',
+                          onTap: post['id'] is! String || _votePending
                               ? null
-                              : () async {
-                                  setState(() => _supportPending = true);
-                                  try {
-                                    final response = await api.post(
-                                      '/votes/${post['id']}',
-                                      {'vote': 1},
-                                    );
-                                    if (!context.mounted) return;
-                                    setState(() {
-                                      _supportCount =
-                                          response is Map &&
-                                              response['voteCount'] is num
-                                          ? (response['voteCount'] as num)
-                                                .toInt()
-                                          : _supportCount + 1;
-                                      _hasSupported = true;
-                                      _supportPending = false;
-                                    });
-                                  } catch (e) {
-                                    if (context.mounted) {
-                                      setState(() => _supportPending = false);
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        SnackBar(content: Text(e.toString())),
-                                      );
-                                    }
-                                  }
-                                },
+                              : () => _castReportVote(1),
+                        ),
+                        const SizedBox(width: 5),
+                        _IssueAction(
+                          icon: _myVote == -1
+                              ? Icons.thumb_down
+                              : Icons.thumb_down_outlined,
+                          label: '$_downvoteCount',
+                          onTap: post['id'] is! String || _votePending
+                              ? null
+                              : () => _castReportVote(-1),
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          'Score $score',
+                          style: const TextStyle(
+                            color: Color(0xFF667085),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                         const SizedBox(width: 7),
                         _IssueAction(
