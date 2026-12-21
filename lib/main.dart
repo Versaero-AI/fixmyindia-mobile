@@ -2782,31 +2782,58 @@ class _ReportDetailScreenState extends State<ReportDetailScreen>
                       ? (commentUser['avatarPath'] ?? '').toString()
                       : '';
                   final avatar = _avatarImage(avatarPath);
+                  final replies = comment['replies'] is List
+                      ? comment['replies'] as List
+                      : const [];
                   return Card(
                     color: Colors.white,
                     elevation: 0,
-                    child: ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor: const Color(0xFFE6F4EC),
-                        backgroundImage: avatar,
-                        child: avatar == null
-                            ? const Icon(Icons.person_outline, color: green)
-                            : null,
-                      ),
-                      title: Text(
-                        author,
-                        style: const TextStyle(
-                          color: ink,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 13,
-                        ),
-                      ),
-                      subtitle: Padding(
-                        padding: const EdgeInsets.only(top: 5),
-                        child: Text(
-                          (comment['text'] ?? comment['content'] ?? '')
-                              .toString(),
-                        ),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: CircleAvatar(
+                              backgroundColor: const Color(0xFFE6F4EC),
+                              backgroundImage: avatar,
+                              child: avatar == null
+                                  ? const Icon(Icons.person_outline, color: green)
+                                  : null,
+                            ),
+                            title: Text(author, style: const TextStyle(color: ink, fontWeight: FontWeight.w800, fontSize: 13)),
+                            subtitle: Padding(padding: const EdgeInsets.only(top: 5), child: Text((comment['text'] ?? comment['content'] ?? '').toString())),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(left: 56, bottom: 5),
+                            child: Row(children: [
+                              Text('♡ ${comment['likeCount'] ?? 0}', style: const TextStyle(color: Colors.red, fontWeight: FontWeight.w700)),
+                              const SizedBox(width: 16),
+                              Text('↳ ${comment['replyCount'] ?? replies.length} replies', style: const TextStyle(color: green, fontWeight: FontWeight.w700)),
+                              const Spacer(),
+                              TextButton(onPressed: _openDiscussion, child: const Text('Open thread')),
+                            ]),
+                          ),
+                          ...replies.map((rawReply) {
+                            final reply = rawReply is Map ? Map<String, dynamic>.from(rawReply) : <String, dynamic>{};
+                            final replyUser = reply['user'];
+                            final replyAvatar = _avatarImage(replyUser is Map ? replyUser['avatarPath'] : null);
+                            final replyAuthor = replyUser is Map ? (replyUser['displayName'] ?? replyUser['username'] ?? 'Neighbour').toString() : 'Neighbour';
+                            return Padding(
+                              padding: const EdgeInsets.only(left: 42, top: 5),
+                              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                CircleAvatar(radius: 14, backgroundColor: const Color(0xFFE6F4EC), backgroundImage: replyAvatar, child: replyAvatar == null ? const Icon(Icons.person_outline, size: 15, color: green) : null),
+                                const SizedBox(width: 8),
+                                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  Text(replyAuthor, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
+                                  Text((reply['text'] ?? '').toString()),
+                                  Text('♡ ${reply['likeCount'] ?? 0}', style: const TextStyle(color: Colors.red, fontSize: 11, fontWeight: FontWeight.w700)),
+                                ])),
+                              ]),
+                            );
+                          }),
+                        ],
                       ),
                     ),
                   );
