@@ -4752,14 +4752,54 @@ class PostMediaGallery extends StatelessWidget {
     return result.take(8).toList();
   }
 
+  void _openGallery(BuildContext context, List<Map<String, dynamic>> items, int initialIndex) {
+    showDialog<void>(context: context, barrierColor: Colors.black, builder: (dialogContext) => Dialog.fullscreen(backgroundColor: Colors.black, child: Stack(children: [
+      PageView.builder(controller: PageController(initialPage: initialIndex), itemCount: items.length, itemBuilder: (_, index) => _FullscreenMediaPage(key: ValueKey(items[index]['path']), path: _url(items[index]['path'].toString()), mimeType: (items[index]['mimeType'] ?? '').toString())),
+      Positioned(right: 12, top: 24, child: IconButton(onPressed: () => Navigator.of(dialogContext).pop(), icon: const Icon(Icons.close, color: Colors.white, size: 28))),
+    ])));
+  }
+
   @override
   Widget build(BuildContext context) {
     final items = _items;
     if (items.isEmpty) return const SizedBox.shrink();
     return Column(children: [
       for (var i = 0; i < items.length; i++)
-        _PostMediaItem(path: _url(items[i]['path'].toString()), mimeType: (items[i]['mimeType'] ?? '').toString(), multiple: items.length > 1, index: i, total: items.length),
+        GestureDetector(onTap: () => _openGallery(context, items, i), child: _PostMediaItem(path: _url(items[i]['path'].toString()), mimeType: (items[i]['mimeType'] ?? '').toString(), multiple: items.length > 1, index: i, total: items.length)),
     ]);
+  }
+}
+
+class _FullscreenMediaPage extends StatefulWidget {
+  const _FullscreenMediaPage({required this.path, required this.mimeType});
+  final String path;
+  final String mimeType;
+  @override
+  State<_FullscreenMediaPage> createState() => _FullscreenMediaPageState();
+}
+
+class _FullscreenMediaPageState extends State<_FullscreenMediaPage> {
+  VideoPlayerController? _controller;
+  bool _failed = false;
+  bool get _video => widget.mimeType.startsWith('video/') || RegExp(r'\.(mp4|m4v)(\?|$)', caseSensitive: false).hasMatch(widget.path);
+  @override
+  void initState() {
+    super.initState();
+    if (_video) {
+      _controller = VideoPlayerController.networkUrl(Uri.parse(widget.path))..initialize().then((_) { if (mounted) setState(() {}); }).catchError((_) { if (mounted) setState(() => _failed = true); });
+    }
+  }
+  @override
+  void dispose() { _controller?.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) {
+    if (_video) {
+      final c = _controller;
+      if (_failed) return const Center(child: Text('Video unavailable', style: TextStyle(color: Colors.white)));
+      if (c == null || !c.value.isInitialized) return const Center(child: CircularProgressIndicator(color: Colors.white));
+      return Center(child: GestureDetector(onTap: () => setState(() { c.value.isPlaying ? c.pause() : c.play(); }), child: AspectRatio(aspectRatio: c.value.aspectRatio, child: Stack(alignment: Alignment.center, children: [VideoPlayer(c), if (!c.value.isPlaying) const Icon(Icons.play_circle_fill, color: Colors.white, size: 68), Positioned(left: 12, right: 12, bottom: 8, child: VideoProgressIndicator(c, allowScrubbing: true))]))));
+    }
+    return Center(child: InteractiveViewer(minScale: 0.7, maxScale: 5, child: Image.network(widget.path, fit: BoxFit.contain, errorBuilder: (_, _, _) => const Text('Media unavailable', style: TextStyle(color: Colors.white)))));
   }
 }
 
@@ -5548,6 +5588,11 @@ class _CommentsSheetState extends State<CommentsSheet>
   bool sending = false;
   String? _pendingRequestId;
   String? _pendingRequestText;
+  List<String>? _pendingRequestAttachments;
+  final ImagePicker _commentPicker = ImagePicker();
+  final List<File> _commentMedia = [];
+  final Map<String, String> _uploadedCommentMediaPaths = {};
+  final Map<String, String> _commentMediaUploadIds = {};
   static const Uuid _commentUuid = Uuid();
   final DurableActionQueue _actionQueue = DurableActionQueue();
   String? _commentOwnerId;
@@ -5738,56 +5783,110 @@ class _CommentsSheetState extends State<CommentsSheet>
     final payload = Map<String, dynamic>.from(action['payload'] as Map);
     final requestId = action['requestId']?.toString();
     final draftText = payload['text']?.toString();
+    final draftAttachments = payload['attachments'] is List
+        ? (payload['attachments'] as List).map((e) => e.toString()).toList()
+        : <String>[];
     if (requestId == null || draftText == null) return;
     setState(() {
       _pendingRequestId = requestId;
       _pendingRequestText = draftText;
+      _pendingRequestAttachments = draftAttachments;
       _replyToCommentId = payload['parentId']?.toString();
       text.text = draftText;
     });
   }
 
+  Future<void> _pickCommentMedia() async {
+    if (sending || _commentMedia.length >= 4) return;
+    try {
+      final picked = await _commentPicker.pickMultipleMedia(limit: 4 - _commentMedia.length);
+      for (final item in picked) {
+        final file = File(item.path);
+        final ext = item.path.split('.').last.toLowerCase();
+        if (!{'gif', 'mp4', 'm4v', 'jpg', 'jpeg', 'png', 'webp'}.contains(ext)) continue;
+        if (await file.length() > 10 * 1024 * 1024) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Each attachment must be 10 MB or smaller.')));
+          continue;
+        }
+        if (_commentMedia.length < 4 && mounted) setState(() => _commentMedia.add(file));
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not select media: $e')));
+    }
+  }
+
+  Future<void> _insertCommentMedia(KeyboardInsertedContent content) async {
+    if (content.mimeType != 'image/gif' || _commentMedia.length >= 4) return;
+    final bytes = content.data;
+    if (bytes == null || bytes.isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('This keyboard did not provide GIF data. Use the attachment button instead.')));
+      return;
+    }
+    if (bytes.length > 10 * 1024 * 1024) return;
+    final directory = await getTemporaryDirectory();
+    final file = File('${directory.path}/fmi_comment_${_commentUuid.v4()}.gif');
+    await file.writeAsBytes(bytes, flush: true);
+    if (!mounted) { await file.delete(); return; }
+    setState(() => _commentMedia.add(file));
+  }
+
+  Future<List<String>> _uploadCommentMedia() async {
+    final paths = <String>[];
+    for (final file in _commentMedia) {
+      final path = _uploadedCommentMediaPaths[file.path] ??= await api.uploadPublicMedia(
+        file,
+        uploadRequestId: _commentMediaUploadIds.putIfAbsent(file.path, _commentUuid.v4),
+      );
+      paths.add(path);
+    }
+    return paths;
+  }
+
   Future<void> send() async {
     await _identityReady;
     final value = text.text.trim();
-    if (value.length < 2 || sending || _commentOwnerId == null) return;
-    if (_pendingRequestId != null && _pendingRequestText != value) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Retry or clear the pending comment before composing another.',
-          ),
-        ),
-      );
+    if ((value.length < 2 && _commentMedia.isEmpty && (_pendingRequestAttachments?.isEmpty ?? true)) || sending || _commentOwnerId == null) return;
+    if (_pendingRequestId != null && (_pendingRequestText != value || _commentMedia.isNotEmpty)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Retry or clear the pending comment before composing another.')));
       return;
-    }
-    if (_pendingRequestId == null) {
-      _pendingRequestId = _commentUuid.v4();
-      _pendingRequestText = value;
-      await _actionQueue.put(
-        requestId: _pendingRequestId!,
-        scope: 'comment:$_commentOwnerId:${widget.postId}',
-        kind: 'comment',
-        payload: {'text': value, 'parentId': _replyToCommentId},
-      );
     }
     setState(() => sending = true);
     try {
+      final attachments = _pendingRequestId == null
+          ? await _uploadCommentMedia()
+          : (_pendingRequestAttachments ?? <String>[]);
+      if (_pendingRequestId == null) {
+        _pendingRequestId = _commentUuid.v4();
+        _pendingRequestText = value;
+        _pendingRequestAttachments = attachments;
+        await _actionQueue.put(
+          requestId: _pendingRequestId!,
+          scope: 'comment:$_commentOwnerId:${widget.postId}',
+          kind: 'comment',
+          payload: {'text': value, 'parentId': _replyToCommentId, 'attachments': attachments},
+        );
+        _commentMedia.clear();
+        _uploadedCommentMediaPaths.clear();
+        _commentMediaUploadIds.clear();
+      }
       await api.post('/comments/${widget.postId}', {
         'text': value,
         'clientRequestId': _pendingRequestId,
+        'attachments': attachments,
         if (_replyToCommentId != null) 'parentId': _replyToCommentId,
       });
       await _actionQueue.remove(_pendingRequestId!);
       _pendingRequestId = null;
       _pendingRequestText = null;
+      _pendingRequestAttachments = null;
+      _commentMedia.clear();
+      _uploadedCommentMediaPaths.clear();
+      _commentMediaUploadIds.clear();
       text.clear();
       _replyToCommentId = null;
-      setState(() => comments = _loadComments());
+      if (mounted) setState(() => comments = _loadComments());
     } catch (e) {
-      if (mounted)
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.toString())));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
     } finally {
       if (mounted) setState(() => sending = false);
     }
@@ -5892,6 +5991,8 @@ class _CommentsSheetState extends State<CommentsSheet>
                                   (c['text'] ?? '').toString(),
                                 ),
                               ),
+                              if (c['attachments'] is List && (c['attachments'] as List).isNotEmpty)
+                                Padding(padding: const EdgeInsets.only(left: 68, right: 12), child: PostMediaGallery(post: {'attachments': c['attachments']})),
                               Padding(
                                 padding: const EdgeInsets.only(
                                   left: 68,
@@ -6012,6 +6113,8 @@ class _CommentsSheetState extends State<CommentsSheet>
                                             _mentionText(
                                               (reply['text'] ?? '').toString(),
                                             ),
+                                            if (reply['attachments'] is List && (reply['attachments'] as List).isNotEmpty)
+                                              Padding(padding: const EdgeInsets.only(top: 6), child: PostMediaGallery(post: {'attachments': reply['attachments']})),
                                             InkWell(
                                               onTap: () async {
                                                 final replyId =
@@ -6109,14 +6212,24 @@ class _CommentsSheetState extends State<CommentsSheet>
                     },
                   ),
                 ),
+              if (_commentMedia.isNotEmpty)
+                SizedBox(height: 74, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), children: [
+                  for (final file in _commentMedia)
+                    Padding(padding: const EdgeInsets.only(right: 8), child: Stack(children: [
+                      ClipRRect(borderRadius: BorderRadius.circular(10), child: file.path.toLowerCase().endsWith('.mp4') || file.path.toLowerCase().endsWith('.m4v') ? Container(width: 68, height: 68, color: const Color(0xFFE8EFEA), child: const Icon(Icons.play_circle_outline, color: green)) : Image.file(file, width: 68, height: 68, fit: BoxFit.cover)),
+                      Positioned(right: 0, top: 0, child: GestureDetector(onTap: sending ? null : () => setState(() { _commentMedia.remove(file); _uploadedCommentMediaPaths.remove(file.path); _commentMediaUploadIds.remove(file.path); }), child: const CircleAvatar(radius: 10, backgroundColor: Colors.black54, child: Icon(Icons.close, size: 13, color: Colors.white)))),
+                    ])),
+                ])),
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
                 child: Row(
                   children: [
+                    IconButton(onPressed: sending || _commentMedia.length >= 4 ? null : _pickCommentMedia, icon: const Icon(Icons.attach_file, color: green)),
                     Expanded(
                       child: TextField(
                         controller: text,
                         onChanged: _checkMention,
+                        contentInsertionConfiguration: ContentInsertionConfiguration(allowedMimeTypes: const ['image/gif'], onContentInserted: _insertCommentMedia),
                         textInputAction: TextInputAction.send,
                         minLines: 1,
                         maxLines: 4,
