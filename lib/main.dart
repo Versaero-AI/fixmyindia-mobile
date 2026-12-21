@@ -18,6 +18,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:video_player/video_player.dart';
 
 import 'api_service.dart';
 import 'feed_cache.dart';
@@ -4728,6 +4729,85 @@ class _ReportsMapState extends State<ReportsMap> {
   );
 }
 
+class PostMediaGallery extends StatelessWidget {
+  const PostMediaGallery({super.key, required this.post});
+  final Map<String, dynamic> post;
+
+  String _url(String path) => path.startsWith('http://') || path.startsWith('https://')
+      ? path
+      : '${api.apiBaseUrl}${path.startsWith('/') ? path : '/$path'}';
+
+  List<Map<String, dynamic>> get _items {
+    final result = <Map<String, dynamic>>[];
+    final primary = (post['imageUrl'] ?? '').toString();
+    if (primary.isNotEmpty) result.add({'path': primary});
+    final raw = post['attachments'];
+    if (raw is List) {
+      for (final item in raw.whereType<Map>()) {
+        final path = (item['path'] ?? '').toString();
+        if (path.isEmpty || result.any((entry) => entry['path'] == path)) continue;
+        result.add(Map<String, dynamic>.from(item));
+      }
+    }
+    return result.take(8).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _items;
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Column(children: [
+      for (var i = 0; i < items.length; i++)
+        _PostMediaItem(path: _url(items[i]['path'].toString()), mimeType: (items[i]['mimeType'] ?? '').toString(), multiple: items.length > 1, index: i, total: items.length),
+    ]);
+  }
+}
+
+class _PostMediaItem extends StatefulWidget {
+  const _PostMediaItem({required this.path, required this.mimeType, required this.multiple, required this.index, required this.total});
+  final String path;
+  final String mimeType;
+  final bool multiple;
+  final int index;
+  final int total;
+  @override
+  State<_PostMediaItem> createState() => _PostMediaItemState();
+}
+
+class _PostMediaItemState extends State<_PostMediaItem> {
+  VideoPlayerController? _controller;
+  bool _video = false;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _video = widget.mimeType.startsWith('video/') || RegExp(r'\.(mp4|m4v)(\?|$)', caseSensitive: false).hasMatch(widget.path);
+    if (_video) {
+      final controller = VideoPlayerController.networkUrl(Uri.parse(widget.path));
+      _controller = controller;
+      controller.initialize().then((_) { if (mounted) setState(() {}); }).catchError((_) { if (mounted) setState(() => _failed = true); });
+    }
+  }
+
+  @override
+  void dispose() { _controller?.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget media;
+    if (_video) {
+      final controller = _controller;
+      media = _failed ? const Center(child: Text('Video unavailable', style: TextStyle(color: Color(0xFF667085)))) : controller == null || !controller.value.isInitialized
+          ? const Center(child: CircularProgressIndicator(color: green))
+          : GestureDetector(onTap: () { setState(() { controller.value.isPlaying ? controller.pause() : controller.play(); }); }, child: Stack(alignment: Alignment.center, children: [AspectRatio(aspectRatio: controller.value.aspectRatio, child: VideoPlayer(controller)), if (!controller.value.isPlaying) const Icon(Icons.play_circle_fill, size: 58, color: Colors.white), Positioned(left: 8, right: 8, bottom: 5, child: VideoProgressIndicator(controller, allowScrubbing: true, colors: const VideoProgressColors(playedColor: green, bufferedColor: Colors.white54, backgroundColor: Colors.black38))) ]));
+    } else {
+      media = Image.network(widget.path, width: double.infinity, height: 300, fit: BoxFit.contain, filterQuality: FilterQuality.medium, loadingBuilder: (_, child, progress) => progress == null ? child : const SizedBox(height: 220, child: Center(child: CircularProgressIndicator(color: green))), errorBuilder: (_, _, _) => const SizedBox(height: 180, child: Center(child: Text('Media unavailable', style: TextStyle(color: Color(0xFF667085))))));
+    }
+    return Container(width: double.infinity, constraints: const BoxConstraints(minHeight: 100, maxHeight: 340), color: const Color(0xFFF1F4F2), child: Stack(children: [Positioned.fill(child: Center(child: media)), if (widget.multiple) Positioned(right: 8, top: 8, child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)), child: Text('${widget.index + 1}/${widget.total}', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700))))]));
+  }
+}
+
 class IssueCard extends StatefulWidget {
   const IssueCard({
     super.key,
@@ -4928,38 +5008,8 @@ class _IssueCardState extends State<IssueCard> {
                   ],
                 ),
               ),
-              if (imagePath.isNotEmpty)
-                Image.network(
-                  imagePath.startsWith('http://') ||
-                          imagePath.startsWith('https://')
-                      ? imagePath
-                      : api.apiBaseUrl +
-                            (imagePath.startsWith('/')
-                                ? imagePath
-                                : '/$imagePath'),
-                  height: 300,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                  filterQuality: FilterQuality.medium,
-                  loadingBuilder: (context, child, progress) => progress == null
-                      ? child
-                      : Container(
-                          height: 300,
-                          color: const Color(0xFFEAF2ED),
-                          alignment: Alignment.center,
-                          child: const CircularProgressIndicator(color: green),
-                        ),
-                  errorBuilder: (context, error, stackTrace) => Container(
-                    height: 220,
-                    width: double.infinity,
-                    color: const Color(0xFFEAF2ED),
-                    alignment: Alignment.center,
-                    child: const Text(
-                      'Report media unavailable',
-                      style: TextStyle(color: Color(0xFF667085), fontSize: 12),
-                    ),
-                  ),
-                ),
+              if (imagePath.isNotEmpty || (post['attachments'] is List && (post['attachments'] as List).isNotEmpty))
+                PostMediaGallery(post: post),
               Padding(
                 padding: const EdgeInsets.fromLTRB(13, 10, 13, 13),
                 child: Column(
