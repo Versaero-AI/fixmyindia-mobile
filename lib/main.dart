@@ -49,8 +49,9 @@ import 'support_staff_screen.dart';
 
 final picker = ImagePicker();
 
-const MethodChannel _keyboardMediaChannel =
-    MethodChannel('in.fixmyindia/keyboard_media');
+const MethodChannel _keyboardMediaChannel = MethodChannel(
+  'in.fixmyindia/keyboard_media',
+);
 
 Future<Uint8List?> _keyboardInsertedGifBytes(
   KeyboardInsertedContent content,
@@ -68,15 +69,24 @@ Future<Uint8List?> _keyboardInsertedGifBytes(
   if (bytes == null || bytes.isEmpty || bytes.length > 10 * 1024 * 1024) {
     return null;
   }
-  final isGif87a = bytes.length >= 6 &&
-      bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46 &&
-      bytes[3] == 0x38 && bytes[4] == 0x37 && bytes[5] == 0x61;
-  final isGif89a = bytes.length >= 6 &&
-      bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46 &&
-      bytes[3] == 0x38 && bytes[4] == 0x39 && bytes[5] == 0x61;
+  final isGif87a =
+      bytes.length >= 6 &&
+      bytes[0] == 0x47 &&
+      bytes[1] == 0x49 &&
+      bytes[2] == 0x46 &&
+      bytes[3] == 0x38 &&
+      bytes[4] == 0x37 &&
+      bytes[5] == 0x61;
+  final isGif89a =
+      bytes.length >= 6 &&
+      bytes[0] == 0x47 &&
+      bytes[1] == 0x49 &&
+      bytes[2] == 0x46 &&
+      bytes[3] == 0x38 &&
+      bytes[4] == 0x39 &&
+      bytes[5] == 0x61;
   return isGif87a || isGif89a ? bytes : null;
 }
-
 
 const ink = Color(0xFF172B4D);
 const green = Color(0xFF16845B);
@@ -1187,6 +1197,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   String? browseState;
   String? browseDistrict;
   String locationLabel = 'Detecting your location…';
+  bool _locationDetectionRunning = false;
   int unreadNotifications = 0;
   int _unreadRefreshVersion = 0;
   bool _deltaSyncRunning = false;
@@ -1239,6 +1250,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       unawaited(_syncDeltaFeed());
       _refreshUnread();
       unawaited(pushService.initialize());
+      if (locationLabel == 'Detecting your location…' ||
+          locationLabel == 'Location unavailable' ||
+          locationLabel == 'Choose your area') {
+        unawaited(_detectLocation());
+      }
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       unawaited(realtime.disconnect());
@@ -1367,20 +1383,44 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   Future<void> _detectLocation() async {
+    if (_locationDetectionRunning || !mounted) return;
+    _locationDetectionRunning = true;
     try {
-      final result = await _resolveCurrentLocation();
-      if (result == null || !mounted) return;
+      final result = await _resolveCurrentLocation().timeout(
+        const Duration(seconds: 30),
+      );
+      if (!mounted) return;
       setState(() {
+        if (result == null) {
+          locationLabel = 'Choose your area';
+          return;
+        }
         browseDistrict = result.$1;
         browseState = result.$2;
         locationLabel = '${result.$1}, ${result.$2}';
       });
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not detect your location: $error')),
-        );
-      }
+    } on TimeoutException {
+      if (!mounted) return;
+      setState(() => locationLabel = 'Location unavailable');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Location is taking too long. You can choose your area manually.',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => locationLabel = 'Location unavailable');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not detect your location. Choose your area manually.',
+          ),
+        ),
+      );
+    } finally {
+      _locationDetectionRunning = false;
     }
   }
 
@@ -2799,38 +2839,113 @@ class _ReportDetailScreenState extends State<ReportDetailScreen>
                               backgroundColor: const Color(0xFFE6F4EC),
                               backgroundImage: avatar,
                               child: avatar == null
-                                  ? const Icon(Icons.person_outline, color: green)
+                                  ? const Icon(
+                                      Icons.person_outline,
+                                      color: green,
+                                    )
                                   : null,
                             ),
-                            title: Text(author, style: const TextStyle(color: ink, fontWeight: FontWeight.w800, fontSize: 13)),
-                            subtitle: Padding(padding: const EdgeInsets.only(top: 5), child: Text((comment['text'] ?? comment['content'] ?? '').toString())),
+                            title: Text(
+                              author,
+                              style: const TextStyle(
+                                color: ink,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13,
+                              ),
+                            ),
+                            subtitle: Padding(
+                              padding: const EdgeInsets.only(top: 5),
+                              child: Text(
+                                (comment['text'] ?? comment['content'] ?? '')
+                                    .toString(),
+                              ),
+                            ),
                           ),
                           Padding(
                             padding: const EdgeInsets.only(left: 56, bottom: 5),
-                            child: Row(children: [
-                              Text('♡ ${comment['likeCount'] ?? 0}', style: const TextStyle(color: Colors.red, fontWeight: FontWeight.w700)),
-                              const SizedBox(width: 16),
-                              Text('↳ ${comment['replyCount'] ?? replies.length} replies', style: const TextStyle(color: green, fontWeight: FontWeight.w700)),
-                              const Spacer(),
-                              TextButton(onPressed: _openDiscussion, child: const Text('Open thread')),
-                            ]),
+                            child: Row(
+                              children: [
+                                Text(
+                                  '♡ ${comment['likeCount'] ?? 0}',
+                                  style: const TextStyle(
+                                    color: Colors.red,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(width: 16),
+                                Text(
+                                  '↳ ${comment['replyCount'] ?? replies.length} replies',
+                                  style: const TextStyle(
+                                    color: green,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const Spacer(),
+                                TextButton(
+                                  onPressed: _openDiscussion,
+                                  child: const Text('Open thread'),
+                                ),
+                              ],
+                            ),
                           ),
                           ...replies.map((rawReply) {
-                            final reply = rawReply is Map ? Map<String, dynamic>.from(rawReply) : <String, dynamic>{};
+                            final reply = rawReply is Map
+                                ? Map<String, dynamic>.from(rawReply)
+                                : <String, dynamic>{};
                             final replyUser = reply['user'];
-                            final replyAvatar = _avatarImage(replyUser is Map ? replyUser['avatarPath'] : null);
-                            final replyAuthor = replyUser is Map ? (replyUser['displayName'] ?? replyUser['username'] ?? 'Neighbour').toString() : 'Neighbour';
+                            final replyAvatar = _avatarImage(
+                              replyUser is Map ? replyUser['avatarPath'] : null,
+                            );
+                            final replyAuthor = replyUser is Map
+                                ? (replyUser['displayName'] ??
+                                          replyUser['username'] ??
+                                          'Neighbour')
+                                      .toString()
+                                : 'Neighbour';
                             return Padding(
                               padding: const EdgeInsets.only(left: 42, top: 5),
-                              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                CircleAvatar(radius: 14, backgroundColor: const Color(0xFFE6F4EC), backgroundImage: replyAvatar, child: replyAvatar == null ? const Icon(Icons.person_outline, size: 15, color: green) : null),
-                                const SizedBox(width: 8),
-                                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                  Text(replyAuthor, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
-                                  Text((reply['text'] ?? '').toString()),
-                                  Text('♡ ${reply['likeCount'] ?? 0}', style: const TextStyle(color: Colors.red, fontSize: 11, fontWeight: FontWeight.w700)),
-                                ])),
-                              ]),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  CircleAvatar(
+                                    radius: 14,
+                                    backgroundColor: const Color(0xFFE6F4EC),
+                                    backgroundImage: replyAvatar,
+                                    child: replyAvatar == null
+                                        ? const Icon(
+                                            Icons.person_outline,
+                                            size: 15,
+                                            color: green,
+                                          )
+                                        : null,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          replyAuthor,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                        Text((reply['text'] ?? '').toString()),
+                                        Text(
+                                          '♡ ${reply['likeCount'] ?? 0}',
+                                          style: const TextStyle(
+                                            color: Colors.red,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
                             );
                           }),
                         ],
@@ -4802,7 +4917,8 @@ class PostMediaGallery extends StatelessWidget {
   const PostMediaGallery({super.key, required this.post});
   final Map<String, dynamic> post;
 
-  String _url(String path) => path.startsWith('http://') || path.startsWith('https://')
+  String _url(String path) =>
+      path.startsWith('http://') || path.startsWith('https://')
       ? path
       : '${api.apiBaseUrl}${path.startsWith('/') ? path : '/$path'}';
 
@@ -4814,33 +4930,77 @@ class PostMediaGallery extends StatelessWidget {
     if (raw is List) {
       for (final item in raw.whereType<Map>()) {
         final path = (item['path'] ?? '').toString();
-        if (path.isEmpty || result.any((entry) => entry['path'] == path)) continue;
+        if (path.isEmpty || result.any((entry) => entry['path'] == path))
+          continue;
         result.add(Map<String, dynamic>.from(item));
       }
     }
     return result.take(8).toList();
   }
 
-  void _openGallery(BuildContext context, List<Map<String, dynamic>> items, int initialIndex) {
-    showDialog<void>(context: context, barrierColor: Colors.black, builder: (dialogContext) => Dialog.fullscreen(backgroundColor: Colors.black, child: Stack(children: [
-      PageView.builder(controller: PageController(initialPage: initialIndex), itemCount: items.length, itemBuilder: (_, index) => _FullscreenMediaPage(key: ValueKey(items[index]['path']), path: _url(items[index]['path'].toString()), mimeType: (items[index]['mimeType'] ?? '').toString())),
-      Positioned(right: 12, top: 24, child: IconButton(onPressed: () => Navigator.of(dialogContext).pop(), icon: const Icon(Icons.close, color: Colors.white, size: 28))),
-    ])));
+  void _openGallery(
+    BuildContext context,
+    List<Map<String, dynamic>> items,
+    int initialIndex,
+  ) {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black,
+      builder: (dialogContext) => Dialog.fullscreen(
+        backgroundColor: Colors.black,
+        child: Stack(
+          children: [
+            PageView.builder(
+              controller: PageController(initialPage: initialIndex),
+              itemCount: items.length,
+              itemBuilder: (_, index) => _FullscreenMediaPage(
+                key: ValueKey(items[index]['path']),
+                path: _url(items[index]['path'].toString()),
+                mimeType: (items[index]['mimeType'] ?? '').toString(),
+              ),
+            ),
+            Positioned(
+              right: 12,
+              top: 24,
+              child: IconButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                icon: const Icon(Icons.close, color: Colors.white, size: 28),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final items = _items;
     if (items.isEmpty) return const SizedBox.shrink();
-    return Column(children: [
-      for (var i = 0; i < items.length; i++)
-        GestureDetector(onTap: () => _openGallery(context, items, i), child: _PostMediaItem(path: _url(items[i]['path'].toString()), mimeType: (items[i]['mimeType'] ?? '').toString(), multiple: items.length > 1, index: i, total: items.length)),
-    ]);
+    return Column(
+      children: [
+        for (var i = 0; i < items.length; i++)
+          GestureDetector(
+            onTap: () => _openGallery(context, items, i),
+            child: _PostMediaItem(
+              path: _url(items[i]['path'].toString()),
+              mimeType: (items[i]['mimeType'] ?? '').toString(),
+              multiple: items.length > 1,
+              index: i,
+              total: items.length,
+            ),
+          ),
+      ],
+    );
   }
 }
 
 class _FullscreenMediaPage extends StatefulWidget {
-  const _FullscreenMediaPage({super.key, required this.path, required this.mimeType});
+  const _FullscreenMediaPage({
+    super.key,
+    required this.path,
+    required this.mimeType,
+  });
   final String path;
   final String mimeType;
   @override
@@ -4850,30 +5010,99 @@ class _FullscreenMediaPage extends StatefulWidget {
 class _FullscreenMediaPageState extends State<_FullscreenMediaPage> {
   VideoPlayerController? _controller;
   bool _failed = false;
-  bool get _video => widget.mimeType.startsWith('video/') || RegExp(r'\.(mp4|m4v)(\?|$)', caseSensitive: false).hasMatch(widget.path);
+  bool get _video =>
+      widget.mimeType.startsWith('video/') ||
+      RegExp(r'\.(mp4|m4v)(\?|$)', caseSensitive: false).hasMatch(widget.path);
   @override
   void initState() {
     super.initState();
     if (_video) {
-      _controller = VideoPlayerController.networkUrl(Uri.parse(widget.path))..initialize().then((_) { if (mounted) setState(() {}); }).catchError((_) { if (mounted) setState(() => _failed = true); });
+      _controller = VideoPlayerController.networkUrl(Uri.parse(widget.path))
+        ..initialize()
+            .then((_) {
+              if (mounted) setState(() {});
+            })
+            .catchError((_) {
+              if (mounted) setState(() => _failed = true);
+            });
     }
   }
+
   @override
-  void dispose() { _controller?.dispose(); super.dispose(); }
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_video) {
       final c = _controller;
-      if (_failed) return const Center(child: Text('Video unavailable', style: TextStyle(color: Colors.white)));
-      if (c == null || !c.value.isInitialized) return const Center(child: CircularProgressIndicator(color: Colors.white));
-      return Center(child: GestureDetector(onTap: () => setState(() { c.value.isPlaying ? c.pause() : c.play(); }), child: AspectRatio(aspectRatio: c.value.aspectRatio, child: Stack(alignment: Alignment.center, children: [VideoPlayer(c), if (!c.value.isPlaying) const Icon(Icons.play_circle_fill, color: Colors.white, size: 68), Positioned(left: 12, right: 12, bottom: 8, child: VideoProgressIndicator(c, allowScrubbing: true))]))));
+      if (_failed)
+        return const Center(
+          child: Text(
+            'Video unavailable',
+            style: TextStyle(color: Colors.white),
+          ),
+        );
+      if (c == null || !c.value.isInitialized)
+        return const Center(
+          child: CircularProgressIndicator(color: Colors.white),
+        );
+      return Center(
+        child: GestureDetector(
+          onTap: () => setState(() {
+            c.value.isPlaying ? c.pause() : c.play();
+          }),
+          child: AspectRatio(
+            aspectRatio: c.value.aspectRatio,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                VideoPlayer(c),
+                if (!c.value.isPlaying)
+                  const Icon(
+                    Icons.play_circle_fill,
+                    color: Colors.white,
+                    size: 68,
+                  ),
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: 8,
+                  child: VideoProgressIndicator(c, allowScrubbing: true),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
     }
-    return Center(child: InteractiveViewer(minScale: 0.7, maxScale: 5, child: Image.network(widget.path, fit: BoxFit.contain, errorBuilder: (_, _, _) => const Text('Media unavailable', style: TextStyle(color: Colors.white)))));
+    return Center(
+      child: InteractiveViewer(
+        minScale: 0.7,
+        maxScale: 5,
+        child: Image.network(
+          widget.path,
+          fit: BoxFit.contain,
+          errorBuilder: (_, _, _) => const Text(
+            'Media unavailable',
+            style: TextStyle(color: Colors.white),
+          ),
+        ),
+      ),
+    );
   }
 }
 
 class _PostMediaItem extends StatefulWidget {
-  const _PostMediaItem({required this.path, required this.mimeType, required this.multiple, required this.index, required this.total});
+  const _PostMediaItem({
+    required this.path,
+    required this.mimeType,
+    required this.multiple,
+    required this.index,
+    required this.total,
+  });
   final String path;
   final String mimeType;
   final bool multiple;
@@ -4891,29 +5120,140 @@ class _PostMediaItemState extends State<_PostMediaItem> {
   @override
   void initState() {
     super.initState();
-    _video = widget.mimeType.startsWith('video/') || RegExp(r'\.(mp4|m4v)(\?|$)', caseSensitive: false).hasMatch(widget.path);
+    _video =
+        widget.mimeType.startsWith('video/') ||
+        RegExp(
+          r'\.(mp4|m4v)(\?|$)',
+          caseSensitive: false,
+        ).hasMatch(widget.path);
     if (_video) {
-      final controller = VideoPlayerController.networkUrl(Uri.parse(widget.path));
+      final controller = VideoPlayerController.networkUrl(
+        Uri.parse(widget.path),
+      );
       _controller = controller;
-      controller.initialize().then((_) { if (mounted) setState(() {}); }).catchError((_) { if (mounted) setState(() => _failed = true); });
+      controller
+          .initialize()
+          .then((_) {
+            if (mounted) setState(() {});
+          })
+          .catchError((_) {
+            if (mounted) setState(() => _failed = true);
+          });
     }
   }
 
   @override
-  void dispose() { _controller?.dispose(); super.dispose(); }
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     Widget media;
     if (_video) {
       final controller = _controller;
-      media = _failed ? const Center(child: Text('Video unavailable', style: TextStyle(color: Color(0xFF667085)))) : controller == null || !controller.value.isInitialized
+      media = _failed
+          ? const Center(
+              child: Text(
+                'Video unavailable',
+                style: TextStyle(color: Color(0xFF667085)),
+              ),
+            )
+          : controller == null || !controller.value.isInitialized
           ? const Center(child: CircularProgressIndicator(color: green))
-          : GestureDetector(onTap: () { setState(() { controller.value.isPlaying ? controller.pause() : controller.play(); }); }, child: Stack(alignment: Alignment.center, children: [AspectRatio(aspectRatio: controller.value.aspectRatio, child: VideoPlayer(controller)), if (!controller.value.isPlaying) const Icon(Icons.play_circle_fill, size: 58, color: Colors.white), Positioned(left: 8, right: 8, bottom: 5, child: VideoProgressIndicator(controller, allowScrubbing: true, colors: const VideoProgressColors(playedColor: green, bufferedColor: Colors.white54, backgroundColor: Colors.black38))) ]));
+          : GestureDetector(
+              onTap: () {
+                setState(() {
+                  controller.value.isPlaying
+                      ? controller.pause()
+                      : controller.play();
+                });
+              },
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  AspectRatio(
+                    aspectRatio: controller.value.aspectRatio,
+                    child: VideoPlayer(controller),
+                  ),
+                  if (!controller.value.isPlaying)
+                    const Icon(
+                      Icons.play_circle_fill,
+                      size: 58,
+                      color: Colors.white,
+                    ),
+                  Positioned(
+                    left: 8,
+                    right: 8,
+                    bottom: 5,
+                    child: VideoProgressIndicator(
+                      controller,
+                      allowScrubbing: true,
+                      colors: const VideoProgressColors(
+                        playedColor: green,
+                        bufferedColor: Colors.white54,
+                        backgroundColor: Colors.black38,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
     } else {
-      media = Image.network(widget.path, width: double.infinity, height: 300, fit: BoxFit.contain, filterQuality: FilterQuality.medium, loadingBuilder: (_, child, progress) => progress == null ? child : const SizedBox(height: 220, child: Center(child: CircularProgressIndicator(color: green))), errorBuilder: (_, _, _) => const SizedBox(height: 180, child: Center(child: Text('Media unavailable', style: TextStyle(color: Color(0xFF667085))))));
+      media = Image.network(
+        widget.path,
+        width: double.infinity,
+        height: 300,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
+        loadingBuilder: (_, child, progress) => progress == null
+            ? child
+            : const SizedBox(
+                height: 220,
+                child: Center(child: CircularProgressIndicator(color: green)),
+              ),
+        errorBuilder: (_, _, _) => const SizedBox(
+          height: 180,
+          child: Center(
+            child: Text(
+              'Media unavailable',
+              style: TextStyle(color: Color(0xFF667085)),
+            ),
+          ),
+        ),
+      );
     }
-    return Container(width: double.infinity, constraints: const BoxConstraints(minHeight: 100, maxHeight: 340), color: const Color(0xFFF1F4F2), child: Stack(children: [Positioned.fill(child: Center(child: media)), if (widget.multiple) Positioned(right: 8, top: 8, child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)), child: Text('${widget.index + 1}/${widget.total}', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700))))]));
+    return Container(
+      width: double.infinity,
+      constraints: const BoxConstraints(minHeight: 100, maxHeight: 340),
+      color: const Color(0xFFF1F4F2),
+      child: Stack(
+        children: [
+          Positioned.fill(child: Center(child: media)),
+          if (widget.multiple)
+            Positioned(
+              right: 8,
+              top: 8,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.black54,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  '${widget.index + 1}/${widget.total}',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }
 
@@ -5117,7 +5457,9 @@ class _IssueCardState extends State<IssueCard> {
                   ],
                 ),
               ),
-              if (imagePath.isNotEmpty || (post['attachments'] is List && (post['attachments'] as List).isNotEmpty))
+              if (imagePath.isNotEmpty ||
+                  (post['attachments'] is List &&
+                      (post['attachments'] as List).isNotEmpty))
                 PostMediaGallery(post: post),
               Padding(
                 padding: const EdgeInsets.fromLTRB(13, 10, 13, 13),
@@ -5796,7 +6138,6 @@ class _CommentsSheetState extends State<CommentsSheet>
     );
   }
 
-
   void _insertMention(Map<String, dynamic> user) {
     final username = user['username']?.toString();
     if (username == null || username.isEmpty) return;
@@ -5868,19 +6209,31 @@ class _CommentsSheetState extends State<CommentsSheet>
   Future<void> _pickCommentMedia() async {
     if (sending || _commentMedia.length >= 4) return;
     try {
-      final picked = await _commentPicker.pickMultipleMedia(limit: 4 - _commentMedia.length);
+      final picked = await _commentPicker.pickMultipleMedia(
+        limit: 4 - _commentMedia.length,
+      );
       for (final item in picked) {
         final file = File(item.path);
         final ext = item.path.split('.').last.toLowerCase();
-        if (!{'gif', 'mp4', 'm4v', 'jpg', 'jpeg', 'png', 'webp'}.contains(ext)) continue;
+        if (!{'gif', 'mp4', 'm4v', 'jpg', 'jpeg', 'png', 'webp'}.contains(ext))
+          continue;
         if (await file.length() > 10 * 1024 * 1024) {
-          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Each attachment must be 10 MB or smaller.')));
+          if (mounted)
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Each attachment must be 10 MB or smaller.'),
+              ),
+            );
           continue;
         }
-        if (_commentMedia.length < 4 && mounted) setState(() => _commentMedia.add(file));
+        if (_commentMedia.length < 4 && mounted)
+          setState(() => _commentMedia.add(file));
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not select media: $e')));
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not select media: $e')));
     }
   }
 
@@ -5890,29 +6243,46 @@ class _CommentsSheetState extends State<CommentsSheet>
     try {
       bytes = await _keyboardInsertedGifBytes(content);
     } on PlatformException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message ?? 'Could not read this keyboard GIF.')),
-      );
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message ?? 'Could not read this keyboard GIF.'),
+          ),
+        );
       return;
     }
     if (bytes == null) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not read a valid GIF from this keyboard. Use the attachment button instead.')));
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not read a valid GIF from this keyboard. Use the attachment button instead.',
+            ),
+          ),
+        );
       return;
     }
     final directory = await getTemporaryDirectory();
     final file = File('${directory.path}/fmi_comment_${_commentUuid.v4()}.gif');
     await file.writeAsBytes(bytes, flush: true);
-    if (!mounted) { await file.delete(); return; }
+    if (!mounted) {
+      await file.delete();
+      return;
+    }
     setState(() => _commentMedia.add(file));
   }
 
   Future<List<String>> _uploadCommentMedia() async {
     final paths = <String>[];
     for (final file in _commentMedia) {
-      final path = _uploadedCommentMediaPaths[file.path] ??= await api.uploadPublicMedia(
-        file,
-        uploadRequestId: _commentMediaUploadIds.putIfAbsent(file.path, _commentUuid.v4),
-      );
+      final path = _uploadedCommentMediaPaths[file.path] ??= await api
+          .uploadPublicMedia(
+            file,
+            uploadRequestId: _commentMediaUploadIds.putIfAbsent(
+              file.path,
+              _commentUuid.v4,
+            ),
+          );
       paths.add(path);
     }
     return paths;
@@ -5921,9 +6291,21 @@ class _CommentsSheetState extends State<CommentsSheet>
   Future<void> send() async {
     await _identityReady;
     final value = text.text.trim();
-    if ((value.length < 2 && _commentMedia.isEmpty && (_pendingRequestAttachments?.isEmpty ?? true)) || sending || _commentOwnerId == null) return;
-    if (_pendingRequestId != null && (_pendingRequestText != value || _commentMedia.isNotEmpty)) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Retry or clear the pending comment before composing another.')));
+    if ((value.length < 2 &&
+            _commentMedia.isEmpty &&
+            (_pendingRequestAttachments?.isEmpty ?? true)) ||
+        sending ||
+        _commentOwnerId == null)
+      return;
+    if (_pendingRequestId != null &&
+        (_pendingRequestText != value || _commentMedia.isNotEmpty)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Retry or clear the pending comment before composing another.',
+          ),
+        ),
+      );
       return;
     }
     setState(() => sending = true);
@@ -5937,7 +6319,11 @@ class _CommentsSheetState extends State<CommentsSheet>
           requestId: requestId,
           scope: 'comment:$_commentOwnerId:${widget.postId}',
           kind: 'comment',
-          payload: {'text': value, 'parentId': _replyToCommentId, 'attachments': attachments},
+          payload: {
+            'text': value,
+            'parentId': _replyToCommentId,
+            'attachments': attachments,
+          },
         );
         _pendingRequestId = requestId;
         _pendingRequestText = value;
@@ -5963,7 +6349,9 @@ class _CommentsSheetState extends State<CommentsSheet>
       _replyToCommentId = null;
       if (mounted) setState(() => comments = _loadComments());
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
     } finally {
       if (mounted) setState(() => sending = false);
     }
@@ -6061,8 +6449,17 @@ class _CommentsSheetState extends State<CommentsSheet>
                                   (c['text'] ?? '').toString(),
                                 ),
                               ),
-                              if (c['attachments'] is List && (c['attachments'] as List).isNotEmpty)
-                                Padding(padding: const EdgeInsets.only(left: 68, right: 12), child: PostMediaGallery(post: {'attachments': c['attachments']})),
+                              if (c['attachments'] is List &&
+                                  (c['attachments'] as List).isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(
+                                    left: 68,
+                                    right: 12,
+                                  ),
+                                  child: PostMediaGallery(
+                                    post: {'attachments': c['attachments']},
+                                  ),
+                                ),
                               Padding(
                                 padding: const EdgeInsets.only(
                                   left: 68,
@@ -6140,7 +6537,9 @@ class _CommentsSheetState extends State<CommentsSheet>
                                 final replyAvatarPath = replyUser is Map
                                     ? (replyUser['avatarPath'] ?? '').toString()
                                     : '';
-                                final replyAvatar = _avatarImage(replyAvatarPath);
+                                final replyAvatar = _avatarImage(
+                                  replyAvatarPath,
+                                );
                                 return Padding(
                                   padding: const EdgeInsets.only(
                                     left: 54,
@@ -6153,10 +6552,16 @@ class _CommentsSheetState extends State<CommentsSheet>
                                     children: [
                                       CircleAvatar(
                                         radius: 15,
-                                        backgroundColor: const Color(0xFFE6F4EC),
+                                        backgroundColor: const Color(
+                                          0xFFE6F4EC,
+                                        ),
                                         backgroundImage: replyAvatar,
                                         child: replyAvatar == null
-                                            ? const Icon(Icons.person_outline, size: 17, color: green)
+                                            ? const Icon(
+                                                Icons.person_outline,
+                                                size: 17,
+                                                color: green,
+                                              )
                                             : null,
                                       ),
                                       const SizedBox(width: 8),
@@ -6190,8 +6595,20 @@ class _CommentsSheetState extends State<CommentsSheet>
                                             _mentionText(
                                               (reply['text'] ?? '').toString(),
                                             ),
-                                            if (reply['attachments'] is List && (reply['attachments'] as List).isNotEmpty)
-                                              Padding(padding: const EdgeInsets.only(top: 6), child: PostMediaGallery(post: {'attachments': reply['attachments']})),
+                                            if (reply['attachments'] is List &&
+                                                (reply['attachments'] as List)
+                                                    .isNotEmpty)
+                                              Padding(
+                                                padding: const EdgeInsets.only(
+                                                  top: 6,
+                                                ),
+                                                child: PostMediaGallery(
+                                                  post: {
+                                                    'attachments':
+                                                        reply['attachments'],
+                                                  },
+                                                ),
+                                              ),
                                             InkWell(
                                               onTap: () async {
                                                 final replyId =
@@ -6290,23 +6707,89 @@ class _CommentsSheetState extends State<CommentsSheet>
                   ),
                 ),
               if (_commentMedia.isNotEmpty)
-                SizedBox(height: 74, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), children: [
-                  for (final file in _commentMedia)
-                    Padding(padding: const EdgeInsets.only(right: 8), child: Stack(children: [
-                      ClipRRect(borderRadius: BorderRadius.circular(10), child: file.path.toLowerCase().endsWith('.mp4') || file.path.toLowerCase().endsWith('.m4v') ? Container(width: 68, height: 68, color: const Color(0xFFE8EFEA), child: const Icon(Icons.play_circle_outline, color: green)) : Image.file(file, width: 68, height: 68, fit: BoxFit.cover)),
-                      Positioned(right: 0, top: 0, child: GestureDetector(onTap: sending ? null : () => setState(() { _commentMedia.remove(file); _uploadedCommentMediaPaths.remove(file.path); _commentMediaUploadIds.remove(file.path); }), child: const CircleAvatar(radius: 10, backgroundColor: Colors.black54, child: Icon(Icons.close, size: 13, color: Colors.white)))),
-                    ])),
-                ])),
+                SizedBox(
+                  height: 74,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    children: [
+                      for (final file in _commentMedia)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: Stack(
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child:
+                                    file.path.toLowerCase().endsWith('.mp4') ||
+                                        file.path.toLowerCase().endsWith('.m4v')
+                                    ? Container(
+                                        width: 68,
+                                        height: 68,
+                                        color: const Color(0xFFE8EFEA),
+                                        child: const Icon(
+                                          Icons.play_circle_outline,
+                                          color: green,
+                                        ),
+                                      )
+                                    : Image.file(
+                                        file,
+                                        width: 68,
+                                        height: 68,
+                                        fit: BoxFit.cover,
+                                      ),
+                              ),
+                              Positioned(
+                                right: 0,
+                                top: 0,
+                                child: GestureDetector(
+                                  onTap: sending
+                                      ? null
+                                      : () => setState(() {
+                                          _commentMedia.remove(file);
+                                          _uploadedCommentMediaPaths.remove(
+                                            file.path,
+                                          );
+                                          _commentMediaUploadIds.remove(
+                                            file.path,
+                                          );
+                                        }),
+                                  child: const CircleAvatar(
+                                    radius: 10,
+                                    backgroundColor: Colors.black54,
+                                    child: Icon(
+                                      Icons.close,
+                                      size: 13,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
                 child: Row(
                   children: [
-                    IconButton(onPressed: sending || _commentMedia.length >= 4 ? null : _pickCommentMedia, icon: const Icon(Icons.attach_file, color: green)),
+                    IconButton(
+                      onPressed: sending || _commentMedia.length >= 4
+                          ? null
+                          : _pickCommentMedia,
+                      icon: const Icon(Icons.attach_file, color: green),
+                    ),
                     Expanded(
                       child: TextField(
                         controller: text,
                         onChanged: _checkMention,
-                        contentInsertionConfiguration: ContentInsertionConfiguration(allowedMimeTypes: const ['image/gif'], onContentInserted: _insertCommentMedia),
+                        contentInsertionConfiguration:
+                            ContentInsertionConfiguration(
+                              allowedMimeTypes: const ['image/gif'],
+                              onContentInserted: _insertCommentMedia,
+                            ),
                         textInputAction: TextInputAction.send,
                         minLines: 1,
                         maxLines: 4,
@@ -7002,7 +7485,9 @@ class _ReportScreenState extends State<ReportScreen> {
     if (busy || _additionalImages.length + _extraMedia.length >= 7) return;
     if (content.mimeType != 'image/gif') {
       if (mounted) {
-        setState(() => error = 'Only GIF images can be attached from the keyboard.');
+        setState(
+          () => error = 'Only GIF images can be attached from the keyboard.',
+        );
       }
       return;
     }
@@ -7010,11 +7495,17 @@ class _ReportScreenState extends State<ReportScreen> {
     try {
       bytes = await _keyboardInsertedGifBytes(content);
     } on PlatformException catch (e) {
-      if (mounted) setState(() => error = e.message ?? 'Could not read this keyboard GIF.');
+      if (mounted)
+        setState(
+          () => error = e.message ?? 'Could not read this keyboard GIF.',
+        );
       return;
     }
     if (bytes == null) {
-      if (mounted) setState(() => error = 'Could not read a valid GIF from this keyboard. Try the attachment button instead.');
+      if (mounted)
+        setState(
+          () => error = 'Could not read a valid GIF from this keyboard. Try the attachment button instead.',
+        );
       return;
     }
     final directory = await getTemporaryDirectory();
@@ -9093,65 +9584,131 @@ class ProfileSettingsScreen extends StatelessWidget {
               return Column(
                 children: [
                   if (modules.contains('map'))
-                    item(Icons.tune_outlined, 'Map operations',
-                        'Inspect reports and map layers', () {
-                      Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => const MapOperationsScreen()));
-                    }),
+                    item(
+                      Icons.tune_outlined,
+                      'Map operations',
+                      'Inspect reports and map layers',
+                      () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const MapOperationsScreen(),
+                          ),
+                        );
+                      },
+                    ),
                   if (modules.contains('voice_report'))
-                    item(Icons.mic_none, 'Voice report',
-                        'Speak an issue and review it', openVoiceReport),
+                    item(
+                      Icons.mic_none,
+                      'Voice report',
+                      'Speak an issue and review it',
+                      openVoiceReport,
+                    ),
                   if (modules.contains('initiatives'))
-                    item(Icons.volunteer_activism, 'Community initiatives',
-                        'Discover projects and volunteer nearby', () {
-                      Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => const InitiativesScreen()));
-                    }),
+                    item(
+                      Icons.volunteer_activism,
+                      'Community initiatives',
+                      'Discover projects and volunteer nearby',
+                      () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const InitiativesScreen(),
+                          ),
+                        );
+                      },
+                    ),
                   if (modules.contains('support'))
-                    item(Icons.support_agent, 'Help and support',
-                        'Create a ticket or track replies', () {
-                      Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => const SupportScreen()));
-                    }),
+                    item(
+                      Icons.support_agent,
+                      'Help and support',
+                      'Create a ticket or track replies',
+                      () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const SupportScreen(),
+                          ),
+                        );
+                      },
+                    ),
                   if (modules.contains('admin'))
-                    item(Icons.admin_panel_settings_outlined, 'Admin operations',
-                        'Accounts, roles and organisations', () {
-                      Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => const AdminOperationsScreen()));
-                    }),
+                    item(
+                      Icons.admin_panel_settings_outlined,
+                      'Admin operations',
+                      'Accounts, roles and organisations',
+                      () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const AdminOperationsScreen(),
+                          ),
+                        );
+                      },
+                    ),
                   if (modules.contains('government'))
-                    item(Icons.account_balance_outlined, 'Government operations',
-                        'Cases in your assigned jurisdiction', () {
-                      Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => const GovernmentOperationsScreen()));
-                    }),
+                    item(
+                      Icons.account_balance_outlined,
+                      'Government operations',
+                      'Cases in your assigned jurisdiction',
+                      () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const GovernmentOperationsScreen(),
+                          ),
+                        );
+                      },
+                    ),
                   if (modules.contains('support_staff'))
-                    item(Icons.headset_mic_outlined, 'Support workspace',
-                        'Review tickets and replies', () {
-                      Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => const SupportStaffScreen()));
-                    }),
+                    item(
+                      Icons.headset_mic_outlined,
+                      'Support workspace',
+                      'Review tickets and replies',
+                      () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const SupportStaffScreen(),
+                          ),
+                        );
+                      },
+                    ),
                   if (modules.contains('moderation'))
-                    item(Icons.shield_outlined, 'Moderation queue',
-                        'Review community content', () {
-                      Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => const ModerationScreen()));
-                    }),
+                    item(
+                      Icons.shield_outlined,
+                      'Moderation queue',
+                      'Review community content',
+                      () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const ModerationScreen(),
+                          ),
+                        );
+                      },
+                    ),
                   if (modules.contains('government_review'))
-                    item(Icons.fact_check_outlined,
-                        'Government resolution review',
-                        'Inspect reported resolutions', () {
-                      Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) =>
-                              const GovernmentResolutionReviewScreen()));
-                    }),
+                    item(
+                      Icons.fact_check_outlined,
+                      'Government resolution review',
+                      'Inspect reported resolutions',
+                      () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                const GovernmentResolutionReviewScreen(),
+                          ),
+                        );
+                      },
+                    ),
                   if (modules.contains('initiative_review'))
-                    item(Icons.task_alt_outlined, 'Initiative outcome review',
-                        'Review completed outcomes', () {
-                      Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) =>
-                              const InitiativeOutcomeReviewScreen()));
-                    }),
+                    item(
+                      Icons.task_alt_outlined,
+                      'Initiative outcome review',
+                      'Review completed outcomes',
+                      () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                const InitiativeOutcomeReviewScreen(),
+                          ),
+                        );
+                      },
+                    ),
                 ],
               );
             },
