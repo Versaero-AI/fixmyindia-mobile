@@ -7695,7 +7695,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
 
   ImageProvider? _publicAvatar(dynamic path) {
     if (path is! String || path.trim().isEmpty) return null;
-    final url = path.startsWith('https://')
+    final url = path.startsWith('http://') || path.startsWith('https://')
         ? path
         : '${api.apiBaseUrl}${path.startsWith('/') ? path : '/$path'}';
     return NetworkImage(url);
@@ -8137,7 +8137,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   ImageProvider? _avatarProvider(dynamic path) {
     if (path is! String || path.trim().isEmpty) return null;
-    if (path.startsWith('https://')) return NetworkImage(path);
+    if (path.startsWith('http://') || path.startsWith('https://')) {
+      return NetworkImage(path);
+    }
     return NetworkImage(
       '${api.apiBaseUrl}${path.startsWith('/') ? path : '/$path'}',
     );
