@@ -5569,6 +5569,7 @@ class _CommentsSheetState extends State<CommentsSheet>
     setState(() {
       _pendingRequestId = requestId;
       _pendingRequestText = draftText;
+      _replyToCommentId = payload['parentId']?.toString();
       text.text = draftText;
     });
   }
@@ -5820,11 +5821,54 @@ class _CommentsSheetState extends State<CommentsSheet>
                                             Text(
                                               (reply['text'] ?? '').toString(),
                                             ),
-                                            Text(
-                                              '♡ ${reply['likeCount'] ?? 0}',
-                                              style: const TextStyle(
-                                                color: Colors.grey,
-                                                fontSize: 12,
+                                            InkWell(
+                                              onTap: () async {
+                                                final replyId =
+                                                    reply['id']?.toString() ??
+                                                    '';
+                                                if (replyId.isEmpty) return;
+                                                final replyLiked =
+                                                    reply['likedByMe'] == true;
+                                                try {
+                                                  final result = replyLiked
+                                                      ? await api.delete(
+                                                          '/comments/$replyId/like',
+                                                        )
+                                                      : await api.post(
+                                                          '/comments/$replyId/like',
+                                                          {},
+                                                        );
+                                                  if (result is Map) {
+                                                    reply['likedByMe'] =
+                                                        result['liked'];
+                                                    reply['likeCount'] =
+                                                        result['likeCount'];
+                                                  }
+                                                  if (mounted) setState(() {});
+                                                } catch (e) {
+                                                  if (mounted) {
+                                                    ScaffoldMessenger.of(
+                                                      context,
+                                                    ).showSnackBar(
+                                                      SnackBar(
+                                                        content: Text(
+                                                          e.toString(),
+                                                        ),
+                                                      ),
+                                                    );
+                                                  }
+                                                }
+                                              },
+                                              child: Text(
+                                                '${reply['likedByMe'] == true ? '♥' : '♡'} ${reply['likeCount'] ?? 0}',
+                                                style: TextStyle(
+                                                  color:
+                                                      reply['likedByMe'] == true
+                                                      ? Colors.red
+                                                      : Colors.grey,
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
                                               ),
                                             ),
                                           ],
