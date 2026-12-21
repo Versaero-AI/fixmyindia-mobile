@@ -83,6 +83,17 @@ const green = Color(0xFF16845B);
 const canvas = Color(0xFFF5F7F5);
 final ValueNotifier<int> _homeTabRequest = ValueNotifier<int>(-1);
 
+// Resolve stored upload paths and absolute avatar URLs consistently across
+// feed cards, search results, comment threads, replies and profile screens.
+ImageProvider? _avatarImage(dynamic path) {
+  if (path is! String || path.trim().isEmpty) return null;
+  final value = path.trim();
+  final url = value.startsWith('http://') || value.startsWith('https://')
+      ? value
+      : '${api.apiBaseUrl}${value.startsWith('/') ? value : '/$value'}';
+  return NetworkImage(url);
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final savedUrl = await ApiService.readSavedBaseUrl();
@@ -2770,21 +2781,15 @@ class _ReportDetailScreenState extends State<ReportDetailScreen>
                   final avatarPath = commentUser is Map
                       ? (commentUser['avatarPath'] ?? '').toString()
                       : '';
-                  final avatarUrl = avatarPath.isEmpty
-                      ? null
-                      : (avatarPath.startsWith('http')
-                            ? avatarPath
-                            : '${api.apiBaseUrl}${avatarPath.startsWith('/') ? avatarPath : '/$avatarPath'}');
+                  final avatar = _avatarImage(avatarPath);
                   return Card(
                     color: Colors.white,
                     elevation: 0,
                     child: ListTile(
                       leading: CircleAvatar(
                         backgroundColor: const Color(0xFFE6F4EC),
-                        backgroundImage: avatarUrl == null
-                            ? null
-                            : NetworkImage(avatarUrl),
-                        child: avatarUrl == null
+                        backgroundImage: avatar,
+                        child: avatar == null
                             ? const Icon(Icons.person_outline, color: green)
                             : null,
                       ),
@@ -3961,13 +3966,7 @@ class PeopleSearchScreen extends StatefulWidget {
 }
 
 class _PeopleSearchScreenState extends State<PeopleSearchScreen> {
-  ImageProvider? _searchAvatar(dynamic path) {
-    if (path is! String || path.trim().isEmpty) return null;
-    final uri = path.startsWith('http')
-        ? path
-        : '${api.apiBaseUrl}${path.startsWith('/') ? path : '/$path'}';
-    return NetworkImage(uri);
-  }
+  ImageProvider? _searchAvatar(dynamic path) => _avatarImage(path);
 
   final controller = TextEditingController();
   Future<List<dynamic>> results = Future.value(const []);
@@ -5993,14 +5992,7 @@ class _CommentsSheetState extends State<CommentsSheet>
                         final userId = user is Map
                             ? user['id']?.toString()
                             : null;
-                        final avatar =
-                            avatarPath is String && avatarPath.trim().isNotEmpty
-                            ? NetworkImage(
-                                avatarPath.startsWith('http')
-                                    ? avatarPath
-                                    : '${api.apiBaseUrl}${avatarPath.startsWith('/') ? avatarPath : '/$avatarPath'}',
-                              )
-                            : null;
+                        final avatar = _avatarImage(avatarPath);
                         final replyRows = c['replies'] is List
                             ? c['replies'] as List
                             : const [];
@@ -6121,11 +6113,7 @@ class _CommentsSheetState extends State<CommentsSheet>
                                 final replyAvatarPath = replyUser is Map
                                     ? (replyUser['avatarPath'] ?? '').toString()
                                     : '';
-                                final replyAvatarUrl = replyAvatarPath.isEmpty
-                                    ? null
-                                    : (replyAvatarPath.startsWith('http')
-                                          ? replyAvatarPath
-                                          : '${api.apiBaseUrl}${replyAvatarPath.startsWith('/') ? replyAvatarPath : '/$replyAvatarPath'}');
+                                final replyAvatar = _avatarImage(replyAvatarPath);
                                 return Padding(
                                   padding: const EdgeInsets.only(
                                     left: 54,
@@ -6139,10 +6127,8 @@ class _CommentsSheetState extends State<CommentsSheet>
                                       CircleAvatar(
                                         radius: 15,
                                         backgroundColor: const Color(0xFFE6F4EC),
-                                        backgroundImage: replyAvatarUrl == null
-                                            ? null
-                                            : NetworkImage(replyAvatarUrl),
-                                        child: replyAvatarUrl == null
+                                        backgroundImage: replyAvatar,
+                                        child: replyAvatar == null
                                             ? const Icon(Icons.person_outline, size: 17, color: green)
                                             : null,
                                       ),
@@ -7693,13 +7679,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
     } catch (_) {}
   }
 
-  ImageProvider? _publicAvatar(dynamic path) {
-    if (path is! String || path.trim().isEmpty) return null;
-    final url = path.startsWith('http://') || path.startsWith('https://')
-        ? path
-        : '${api.apiBaseUrl}${path.startsWith('/') ? path : '/$path'}';
-    return NetworkImage(url);
-  }
+  ImageProvider? _publicAvatar(dynamic path) => _avatarImage(path);
 
   Future<void> toggleFollow(bool isFollowing) async {
     setState(() => busy = true);
