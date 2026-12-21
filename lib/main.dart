@@ -4771,7 +4771,7 @@ class PostMediaGallery extends StatelessWidget {
 }
 
 class _FullscreenMediaPage extends StatefulWidget {
-  const _FullscreenMediaPage({required this.path, required this.mimeType});
+  const _FullscreenMediaPage({super.key, required this.path, required this.mimeType});
   final String path;
   final String mimeType;
   @override
