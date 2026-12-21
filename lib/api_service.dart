@@ -513,6 +513,47 @@ class ApiService {
     }
   }
 
+  /// Uploads a public post attachment without transcoding it. GIF animation
+  /// and MP4 video bytes are preserved; the backend verifies the real file type.
+  Future<String> uploadPublicMedia(
+    File file, {
+    required String uploadRequestId,
+  }) async {
+    final extension = file.uri.pathSegments.last.split('.').last.toLowerCase();
+    final allowed = {'gif', 'mp4', 'm4v', 'jpg', 'jpeg', 'png', 'webp'};
+    if (!allowed.contains(extension)) {
+      throw const ApiException('Choose a GIF, video, or supported image file.');
+    }
+    final request = http.MultipartRequest(
+      'POST',
+      _uri(
+        '/storage/upload?visibility=public&uploadRequestId=${Uri.encodeQueryComponent(uploadRequestId)}',
+      ),
+    );
+    request.headers.addAll(await _headers(json: false));
+    request.files.add(
+      await http.MultipartFile.fromPath(
+        'file',
+        file.path,
+        filename: file.uri.pathSegments.last,
+      ),
+    );
+    try {
+      final response = await http.Response.fromStream(await request.send());
+      final body = _decode(response);
+      if (body is! Map || body['path'] is! String) {
+        throw const ApiException('The media upload response was incomplete.');
+      }
+      return body['path'] as String;
+    } on SocketException {
+      throw const ApiException(
+        'Could not upload media. Check your connection.',
+      );
+    } on http.ClientException {
+      throw const ApiException('Media upload failed. Please try again.');
+    }
+  }
+
   Future<Map<String, dynamic>?> findIssueSubmission(
     String clientRequestId,
   ) async {

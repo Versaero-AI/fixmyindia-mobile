@@ -6208,6 +6208,9 @@ class _ReportScreenState extends State<ReportScreen> {
   String _clientRequestId = '';
   File? image;
   final List<File> _additionalImages = [];
+  final List<File> _extraMedia = [];
+  final Map<String, String> _uploadedMediaPaths = {};
+  final Map<String, String> _mediaUploadRequestIds = {};
   final Map<String, String> _uploadedAttachmentPaths = {};
   final Map<String, String> _attachmentUploadRequestIds = {};
   String? _uploadedImagePath;
@@ -6835,6 +6838,43 @@ class _ReportScreenState extends State<ReportScreen> {
     }
   }
 
+  Future<void> pickExtraMedia() async {
+    if (busy || _additionalImages.length + _extraMedia.length >= 7) return;
+    final picked = await picker.pickMedia(imageQuality: 92);
+    if (picked == null || !mounted) return;
+    final file = File(picked.path);
+    final extension = picked.path.split('.').last.toLowerCase();
+    if (!{
+      'gif',
+      'mp4',
+      'm4v',
+      'jpg',
+      'jpeg',
+      'png',
+      'webp',
+    }.contains(extension)) {
+      setState(() => error = 'Choose a GIF, MP4 video, or supported image.');
+      return;
+    }
+    if (await file.length() > 10 * 1024 * 1024) {
+      setState(() => error = 'Each media attachment must be 10 MB or smaller.');
+      return;
+    }
+    setState(() {
+      _extraMedia.add(file);
+      error = null;
+    });
+  }
+
+  void removeExtraMedia(int index) {
+    if (busy) return;
+    setState(() {
+      final removed = _extraMedia.removeAt(index);
+      _uploadedMediaPaths.remove(removed.path);
+      _mediaUploadRequestIds.remove(removed.path);
+    });
+  }
+
   void removeAdditionalImage(int index) {
     if (busy) return;
     setState(() {
@@ -6888,6 +6928,9 @@ class _ReportScreenState extends State<ReportScreen> {
     setState(() {
       image = null;
       _additionalImages.clear();
+      _extraMedia.clear();
+      _uploadedMediaPaths.clear();
+      _mediaUploadRequestIds.clear();
       _evidenceMetadata.clear();
       _uploadedAttachmentPaths.clear();
       _uploadedImagePath = null;
@@ -6968,6 +7011,17 @@ class _ReportScreenState extends State<ReportScreen> {
               ),
             );
         attachmentPaths.add(attachmentPath);
+      }
+      for (final file in _extraMedia) {
+        final mediaPath = _uploadedMediaPaths[file.path] ??= await api
+            .uploadPublicMedia(
+              file,
+              uploadRequestId: _mediaUploadRequestIds.putIfAbsent(
+                file.path,
+                _uuid.v4,
+              ),
+            );
+        attachmentPaths.add(mediaPath);
       }
       await _draftStore.save(
         category: category.text.trim(),
@@ -7125,6 +7179,16 @@ class _ReportScreenState extends State<ReportScreen> {
                   icon: const Icon(Icons.add_a_photo_outlined),
                   label: Text('Add photos (${1 + _additionalImages.length}/8)'),
                 ),
+                const SizedBox(width: 6),
+                OutlinedButton.icon(
+                  onPressed:
+                      busy ||
+                          1 + _additionalImages.length + _extraMedia.length >= 8
+                      ? null
+                      : pickExtraMedia,
+                  icon: const Icon(Icons.perm_media_outlined),
+                  label: const Text('GIF / video'),
+                ),
                 const SizedBox(width: 8),
                 const Expanded(
                   child: Text(
@@ -7133,6 +7197,61 @@ class _ReportScreenState extends State<ReportScreen> {
                   ),
                 ),
               ],
+            ),
+          ),
+        if (_extraMedia.isNotEmpty)
+          SizedBox(
+            height: 104,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: _extraMedia.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, index) {
+                final file = _extraMedia[index];
+                final ext = file.path.split('.').last.toLowerCase();
+                final isVideo = ext == 'mp4' || ext == 'm4v';
+                return Stack(
+                  children: [
+                    Container(
+                      width: 104,
+                      height: 104,
+                      clipBehavior: Clip.antiAlias,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEAF0EC),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: isVideo
+                          ? const Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  Icons.play_circle_fill,
+                                  size: 34,
+                                  color: green,
+                                ),
+                                Text(
+                                  'Video',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            )
+                          : Image.file(file, fit: BoxFit.cover),
+                    ),
+                    Positioned(
+                      right: 0,
+                      top: 0,
+                      child: IconButton.filledTonal(
+                        visualDensity: VisualDensity.compact,
+                        onPressed: busy ? null : () => removeExtraMedia(index),
+                        icon: const Icon(Icons.close, size: 16),
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         if (_additionalImages.isNotEmpty)
