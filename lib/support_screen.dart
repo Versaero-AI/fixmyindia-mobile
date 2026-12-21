@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'api_service.dart';
+import 'realtime_refresh.dart';
 
 const _supportGreen = Color(0xFF16845B);
 const _supportInk = Color(0xFF172B4D);
@@ -11,12 +12,23 @@ class SupportScreen extends StatefulWidget {
   State<SupportScreen> createState() => _SupportScreenState();
 }
 
-class _SupportScreenState extends State<SupportScreen> {
+class _SupportScreenState extends State<SupportScreen>
+    with RealtimeRefreshMixin<SupportScreen> {
   late Future<List<dynamic>> _tickets;
   @override
   void initState() {
     super.initState();
     _load();
+    startRealtimeRefresh();
+  }
+
+  @override
+  bool shouldRefreshForRealtimeEvent(Map<String, dynamic> event) =>
+      event['type'] == 'domain_invalidation' && event['domain'] == 'support';
+
+  @override
+  void onRealtimeRefresh() {
+    setState(_load);
   }
 
   void _load() {
@@ -284,13 +296,20 @@ class SupportTicketScreen extends StatefulWidget {
   State<SupportTicketScreen> createState() => _SupportTicketScreenState();
 }
 
-class _SupportTicketScreenState extends State<SupportTicketScreen> {
+class _SupportTicketScreenState extends State<SupportTicketScreen>
+    with RealtimeRefreshMixin<SupportTicketScreen> {
   late Future<Map<String, dynamic>> _ticket;
   bool _sending = false;
   @override
   void initState() {
     super.initState();
     _load();
+    startRealtimeRefresh();
+  }
+
+  @override
+  void onRealtimeRefresh() {
+    setState(_load);
   }
 
   void _load() {

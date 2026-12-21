@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'api_service.dart';
+import 'realtime_refresh.dart';
 
 const _moderationGreen = Color(0xFF16845B);
 const _moderationInk = Color(0xFF172B4D);
@@ -12,7 +13,8 @@ class ModerationScreen extends StatefulWidget {
   State<ModerationScreen> createState() => _ModerationScreenState();
 }
 
-class _ModerationScreenState extends State<ModerationScreen> {
+class _ModerationScreenState extends State<ModerationScreen>
+    with RealtimeRefreshMixin<ModerationScreen> {
   late Future<List<Map<String, dynamic>>> _reports;
   bool _busy = false;
 
@@ -20,6 +22,16 @@ class _ModerationScreenState extends State<ModerationScreen> {
   void initState() {
     super.initState();
     _load();
+    startRealtimeRefresh();
+  }
+
+  @override
+  bool shouldRefreshForRealtimeEvent(Map<String, dynamic> event) =>
+      event['type'] == 'domain_invalidation' && event['domain'] == 'moderation';
+
+  @override
+  void onRealtimeRefresh() {
+    setState(_load);
   }
 
   void _load() {
@@ -178,25 +190,30 @@ class _ModerationScreenState extends State<ModerationScreen> {
         }
         final reports = snapshot.data ?? [];
         if (reports.isEmpty) {
-          return const Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
+          return RefreshIndicator(
+            onRefresh: _refresh,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: const [
+                SizedBox(height: 120),
                 Icon(
                   Icons.verified_outlined,
                   size: 48,
                   color: _moderationGreen,
                 ),
                 SizedBox(height: 12),
-                Text(
-                  'Queue is clear',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
-                    color: _moderationInk,
+                Center(
+                  child: Text(
+                    'Queue is clear',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                      color: _moderationInk,
+                    ),
                   ),
                 ),
-                Text('There are no pending reports right now.'),
+                SizedBox(height: 5),
+                Center(child: Text('There are no pending reports right now.')),
               ],
             ),
           );

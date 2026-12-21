@@ -8,15 +8,25 @@ import 'package:uuid/uuid.dart';
 
 import 'api_service.dart';
 
-/// Optional Firebase Cloud Messaging integration. It stays dormant until the
-/// Firebase app identifiers are supplied as dart-defines at build time.
+/// Optional Firebase Cloud Messaging integration. Android identifiers fall
+/// back to the registered Firebase app; dart-defines can override them.
 class PushService {
-  static const _apiKey = String.fromEnvironment('FIREBASE_API_KEY');
-  static const _appId = String.fromEnvironment('FIREBASE_APP_ID');
+  static const _apiKey = String.fromEnvironment(
+    'FIREBASE_API_KEY',
+    defaultValue: 'AIzaSyDhs-jP3nfanK-nzyloOlMQ3cedBLrfWg4',
+  );
+  static const _appId = String.fromEnvironment(
+    'FIREBASE_APP_ID',
+    defaultValue: '1:900155428203:android:b11ce2fe2e0e22b618d02e',
+  );
   static const _senderId = String.fromEnvironment(
     'FIREBASE_MESSAGING_SENDER_ID',
+    defaultValue: '900155428203',
   );
-  static const _projectId = String.fromEnvironment('FIREBASE_PROJECT_ID');
+  static const _projectId = String.fromEnvironment(
+    'FIREBASE_PROJECT_ID',
+    defaultValue: 'fixmyindia',
+  );
   static const _iosBundleId = String.fromEnvironment('FIREBASE_IOS_BUNDLE_ID');
   static const _storage = FlutterSecureStorage();
   static const _uuid = Uuid();
@@ -34,6 +44,7 @@ class PushService {
 
   Stream<bool> get events => _events.stream;
   bool get isConfigured =>
+      (Platform.isAndroid || _iosBundleId.isNotEmpty) &&
       _apiKey.isNotEmpty &&
       _appId.isNotEmpty &&
       _senderId.isNotEmpty &&

@@ -20,18 +20,11 @@ Issue photos are captured in-app. The report flow does not offer gallery selecti
 ## Optional Firebase push notifications
 
 Foreground realtime updates work over the authenticated WebSocket connection.
-Native push notifications use Firebase Cloud Messaging and remain dormant until
-Firebase project identifiers are supplied at build time. Configure these Dart
-compilation defines (do not commit credentials):
-
-```bash
---dart-define=FIREBASE_API_KEY=... \
---dart-define=FIREBASE_APP_ID=... \
---dart-define=FIREBASE_MESSAGING_SENDER_ID=... \
---dart-define=FIREBASE_PROJECT_ID=... \
---dart-define=FIREBASE_IOS_BUNDLE_ID=...
-```
-
+Native push notifications use Firebase Cloud Messaging. The Android Firebase app
+configuration is included at `android/app/google-services.json`, and its public
+project identifiers are the defaults in `lib/push_service.dart`. Dart defines
+can override those values for other Firebase environments. iOS remains dormant
+until an iOS app is registered and its identifiers are supplied.
 The backend also needs its Firebase Admin service-account JSON in the private
 `FCM_SERVICE_ACCOUNT_JSON` environment variable. The app registers its device
 and FCM token with the authenticated `/devices/*` endpoints. Without both the

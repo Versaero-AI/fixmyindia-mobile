@@ -26,13 +26,36 @@ class ApiService {
        _tokenReader =
            tokenReader ?? (() => _secureStorage.read(key: _tokenKey)),
        _baseUrl = baseUrl ?? ApiService.baseUrl;
-  static const String baseUrl = String.fromEnvironment('API_BASE_URL');
+  // Official FMI endpoint is built into the app so citizens never need
+  // to enter infrastructure details during first launch.
+  static const String baseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'https://160.250.205.83',
+  );
   static const String _tokenKey = 'fixmyindia_access_token';
+  static const String _apiBaseUrlKey = 'fixmyindia_api_base_url';
   static const String _realtimeCursorKey = 'fixmyindia_realtime_cursor';
   static const String _deltaSyncCursorKey = 'fixmyindia_delta_sync_cursor';
   final http.Client _client;
   final Future<String?> Function() _tokenReader;
-  final String _baseUrl;
+  String _baseUrl;
+  String get apiBaseUrl => _baseUrl;
+
+  void configureBaseUrl(String value) {
+    final normalized = value.trim().replaceFirst(RegExp(r'/+$'), '');
+    if (!isSecureApiBaseUrl(normalized)) {
+      throw const ApiException('Enter a valid HTTPS API address.');
+    }
+    _baseUrl = normalized;
+  }
+
+  static Future<String?> readSavedBaseUrl() =>
+      _secureStorage.read(key: _apiBaseUrlKey);
+
+  static Future<void> saveBaseUrl(String value) => _secureStorage.write(
+    key: _apiBaseUrlKey,
+    value: value.trim().replaceFirst(RegExp(r'/+$'), ''),
+  );
   static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
   static Future<void> _clearStoredSession() async {
     await _secureStorage.delete(key: _tokenKey);
@@ -72,7 +95,10 @@ class ApiService {
       _secureStorage.read(key: _realtimeCursorKey);
 
   Future<void> saveRealtimeCursor(String eventId) async {
-    if (eventId.isEmpty) return;
+    if (eventId.isEmpty) {
+      await _secureStorage.delete(key: _realtimeCursorKey);
+      return;
+    }
     await _secureStorage.write(key: _realtimeCursorKey, value: eventId);
   }
 
@@ -243,6 +269,15 @@ class ApiService {
   Future<void> unfollowUser(String userId) async => delete('/follow/$userId');
   Future<dynamic> updateProfile(Map<String, dynamic> changes) =>
       patch('/users/me', changes);
+  Future<Map<String, dynamic>> checkUsername(String username) async {
+    final value = await get(
+      '/users/check-username?username=${Uri.encodeQueryComponent(username)}',
+    );
+    if (value is! Map)
+      throw const ApiException('Could not check username availability.');
+    return Map<String, dynamic>.from(value);
+  }
+
   Future<dynamic> startConversation(String userId) =>
       post('/chat/conversations', {'userId': userId});
 
@@ -257,8 +292,17 @@ class ApiService {
 
   Future<void> requestOtp(String phone) async =>
       post('/auth/request-otp', {'phone': phone});
-  Future<Map<String, dynamic>> verifyOtp(String phone, String otp) async {
-    final result = await post('/auth/verify-otp', {'phone': phone, 'otp': otp});
+  Future<Map<String, dynamic>> verifyOtp(
+    String phone,
+    String otp, {
+    String? username,
+  }) async {
+    final result = await post('/auth/verify-otp', {
+      'phone': phone,
+      'otp': otp,
+      if (username != null && username.trim().isNotEmpty)
+        'username': username.trim().toLowerCase(),
+    });
     if (result is! Map<String, dynamic> || result['token'] is! String)
       throw const ApiException(
         'The server returned an invalid login response.',
@@ -315,6 +359,16 @@ class ApiService {
     throw const ApiException(
       'The profile reports returned an unexpected response.',
     );
+  }
+
+  Future<Map<String, dynamic>> fetchPlatformConfig() async {
+    final result = await get('/platform/config');
+    if (result is! Map) {
+      throw const ApiException(
+        'The platform configuration response was invalid.',
+      );
+    }
+    return Map<String, dynamic>.from(result);
   }
 
   Future<Map<String, dynamic>?> fetchKyc() async {
@@ -482,6 +536,7 @@ class ApiService {
 
   Future<dynamic> createIssue({
     required String imageUrl,
+    List<String> attachments = const [],
     required String description,
     required String category,
     required double latitude,
@@ -491,8 +546,12 @@ class ApiService {
     required bool anonymous,
     required String clientRequestId,
     String? voiceSubmissionId,
+    List<Map<String, dynamic>> evidenceMetadata = const [],
+    String incidentAddress = '',
+    String locationSource = 'gps_captured',
   }) => post('/posts', {
     'imageUrl': imageUrl,
+    if (attachments.isNotEmpty) 'attachments': attachments,
     'description': description,
     'category': category,
     'lat': latitude,
@@ -502,7 +561,10 @@ class ApiService {
     'isAnonymous': anonymous,
     'clientRequestId': clientRequestId,
     if (voiceSubmissionId != null) 'voiceSubmissionId': voiceSubmissionId,
+    if (evidenceMetadata.isNotEmpty) 'evidenceMetadata': evidenceMetadata,
+    if (incidentAddress.isNotEmpty) 'incidentAddress': incidentAddress,
+    'locationSource': locationSource,
   });
 }
 
-final api = ApiService();
+late ApiService api = ApiService();

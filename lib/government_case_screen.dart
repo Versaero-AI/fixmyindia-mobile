@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'api_service.dart';
+import 'realtime_refresh.dart';
 
 const _govGreen = Color(0xFF16845B);
 const _govInk = Color(0xFF172B4D);
@@ -12,12 +13,27 @@ class GovernmentCaseScreen extends StatefulWidget {
   State<GovernmentCaseScreen> createState() => _GovernmentCaseScreenState();
 }
 
-class _GovernmentCaseScreenState extends State<GovernmentCaseScreen> {
+class _GovernmentCaseScreenState extends State<GovernmentCaseScreen>
+    with RealtimeRefreshMixin<GovernmentCaseScreen> {
   late Future<List<dynamic>> _events;
   @override
   void initState() {
     super.initState();
     _load();
+    startRealtimeRefresh();
+  }
+
+  @override
+  bool shouldRefreshForRealtimeEvent(Map<String, dynamic> event) =>
+      event['type'] == 'domain_invalidation' &&
+      event['domain'] == 'post' &&
+      (event['action'] == 'report_created' ||
+          event['action'] == 'govt_status_changed' ||
+          event['action'] == 'govt_case_event_created');
+
+  @override
+  void onRealtimeRefresh() {
+    setState(_load);
   }
 
   void _load() {

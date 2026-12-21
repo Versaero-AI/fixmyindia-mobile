@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import 'api_service.dart';
+import 'realtime_refresh.dart';
+import 'platform_settings_screen.dart';
 
 const _adminInk = Color(0xFF172B4D);
 
@@ -11,7 +13,9 @@ class AdminOperationsScreen extends StatefulWidget {
 }
 
 class _AdminOperationsScreenState extends State<AdminOperationsScreen>
-    with SingleTickerProviderStateMixin {
+    with
+        SingleTickerProviderStateMixin,
+        RealtimeRefreshMixin<AdminOperationsScreen> {
   late final TabController _tabs;
   final _search = TextEditingController();
   String _role = '';
@@ -24,9 +28,22 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 5, vsync: this);
+    _tabs = TabController(length: 7, vsync: this);
     _loadUsers();
     _loadOrganizations();
+    startRealtimeRefresh();
+  }
+
+  @override
+  bool shouldRefreshForRealtimeEvent(Map<String, dynamic> event) =>
+      event['type'] == 'domain_invalidation' && event['domain'] == 'moderation';
+
+  @override
+  void onRealtimeRefresh() {
+    setState(() {
+      _loadUsers();
+      _loadOrganizations();
+    });
   }
 
   void _loadUsers() {
@@ -285,9 +302,15 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen>
       ),
       bottom: TabBar(
         controller: _tabs,
+        isScrollable: true,
         tabs: const [
           Tab(text: 'Users'),
           Tab(text: 'Organisations'),
+          Tab(text: 'KYC'),
+          Tab(text: 'Appeals'),
+          Tab(text: 'Audit'),
+          Tab(text: 'Delivery'),
+          Tab(text: 'Platform'),
         ],
       ),
     ),
@@ -314,6 +337,7 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen>
                       ),
                       border: const OutlineInputBorder(),
                     ),
+                    textInputAction: TextInputAction.search,
                     onSubmitted: (_) => setState(_loadUsers),
                   ),
                   const SizedBox(height: 8),
@@ -362,16 +386,20 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen>
                   if (snapshot.connectionState == ConnectionState.waiting)
                     return const Center(child: CircularProgressIndicator());
                   if (snapshot.hasError)
-                    return Center(
-                      child: TextButton(
-                        onPressed: _refreshUsers,
-                        child: const Text('Could not load users. Retry'),
-                      ),
+                    return _AdminQueueState(
+                      icon: Icons.cloud_off_outlined,
+                      title: 'User directory unavailable',
+                      message:
+                          'Could not load users: ${snapshot.error}. Check your session and retry.',
+                      onRetry: _refreshUsers,
                     );
                   final rows = snapshot.data ?? [];
                   if (rows.isEmpty)
-                    return const Center(
-                      child: Text('No users match these filters.'),
+                    return const _AdminQueueState(
+                      icon: Icons.manage_accounts_outlined,
+                      title: 'No users found',
+                      message:
+                          'Try changing the role, status or search filters.',
                     );
                   return RefreshIndicator(
                     onRefresh: _refreshUsers,
@@ -470,18 +498,19 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen>
                   if (snapshot.connectionState == ConnectionState.waiting)
                     return const Center(child: CircularProgressIndicator());
                   if (snapshot.hasError)
-                    return Center(
-                      child: TextButton(
-                        onPressed: _refreshOrganizations,
-                        child: const Text(
-                          'Could not load organisations. Retry',
-                        ),
-                      ),
+                    return _AdminQueueState(
+                      icon: Icons.cloud_off_outlined,
+                      title: 'Organisation queue unavailable',
+                      message:
+                          'Could not load organisations: ${snapshot.error}. Check your session and retry.',
+                      onRetry: _refreshOrganizations,
                     );
                   final rows = snapshot.data ?? [];
                   if (rows.isEmpty)
-                    return const Center(
-                      child: Text('No organisations in this queue.'),
+                    return const _AdminQueueState(
+                      icon: Icons.apartment_outlined,
+                      title: 'No organisations here',
+                      message: 'There are no organisations for this verification filter.',
                     );
                   return RefreshIndicator(
                     onRefresh: _refreshOrganizations,
@@ -570,6 +599,11 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen>
           ],
         ),
         _AdminQueuePage(
+          path: '/admin/kyc?status=all&limit=50&offset=0',
+          title: 'KYC reviews',
+          kind: 'kyc_review',
+        ),
+        _AdminQueuePage(
           path: '/admin/kyc/appeals?status=pending&limit=50&offset=0',
           title: 'KYC appeals',
           kind: 'kyc',
@@ -584,6 +618,7 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen>
           title: 'Dead notification jobs',
           kind: 'dead',
         ),
+        const PlatformSettingsScreen(),
       ],
     ),
   );
@@ -600,13 +635,20 @@ class _AdminQueuePage extends StatefulWidget {
   State<_AdminQueuePage> createState() => _AdminQueuePageState();
 }
 
-class _AdminQueuePageState extends State<_AdminQueuePage> {
+class _AdminQueuePageState extends State<_AdminQueuePage>
+    with RealtimeRefreshMixin<_AdminQueuePage> {
   late Future<List<Map<String, dynamic>>> future;
   final Set<String> busy = {};
   @override
   void initState() {
     super.initState();
     load();
+    startRealtimeRefresh();
+  }
+
+  @override
+  void onRealtimeRefresh() {
+    setState(load);
   }
 
   void load() {
@@ -631,47 +673,30 @@ class _AdminQueuePageState extends State<_AdminQueuePage> {
     final id = row['id']?.toString() ?? '';
     if (id.isEmpty) return;
     String? decisionNote;
-    if (widget.kind == 'kyc') {
-      final controller = TextEditingController();
-      final confirmed = await showDialog<bool>(
+    if (widget.kind == 'kyc' || widget.kind == 'kyc_review') {
+      final decision = await showDialog<String>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: Text(
-            action == 'approve' ? 'Approve KYC appeal' : 'Reject KYC appeal',
-          ),
-          content: TextField(
-            controller: controller,
-            minLines: 2,
-            maxLines: 4,
-            maxLength: 1000,
-            decoration: const InputDecoration(
-              labelText: 'Decision note (optional)',
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Confirm'),
-            ),
-          ],
+        builder: (context) => _KycDecisionDialog(
+          title: action == 'approve'
+              ? 'Approve identity check'
+              : 'Reject identity check',
+          label: widget.kind == 'kyc_review'
+              ? 'Review reason (required)'
+              : 'Decision note (optional)',
+          requiredReason: widget.kind == 'kyc_review',
         ),
       );
-      if (confirmed != true) {
-        controller.dispose();
-        return;
-      }
-      decisionNote = controller.text.trim().isEmpty
-          ? null
-          : controller.text.trim();
-      controller.dispose();
+      if (decision == null) return;
+      decisionNote = decision.trim().isEmpty ? null : decision.trim();
     }
     setState(() => busy.add(id));
     try {
-      if (widget.kind == 'kyc') {
+      if (widget.kind == 'kyc_review') {
+        await api.post('/admin/kyc/$id/review', {
+          'status': action == 'approve' ? 'verified' : 'rejected',
+          'note': decisionNote,
+        });
+      } else if (widget.kind == 'kyc') {
         await api.post('/admin/kyc/appeals/$id/review', {
           'decision': action,
           'note': decisionNote,
@@ -685,6 +710,8 @@ class _AdminQueuePageState extends State<_AdminQueuePage> {
             content: Text(
               widget.kind == 'dead'
                   ? 'Notification queued for retry.'
+                  : widget.kind == 'kyc_review'
+                  ? 'KYC review saved.'
                   : 'Appeal reviewed.',
             ),
           ),
@@ -709,15 +736,41 @@ class _AdminQueuePageState extends State<_AdminQueuePage> {
       if (snap.connectionState == ConnectionState.waiting)
         return const Center(child: CircularProgressIndicator());
       if (snap.hasError)
-        return Center(
-          child: TextButton(
-            onPressed: refresh,
-            child: Text('Could not load ${widget.title}. Retry'),
-          ),
+        return _AdminQueueState(
+          icon: Icons.cloud_off_outlined,
+          title: '${widget.title} unavailable',
+          message:
+              'Could not load this queue: ${snap.error}. Check your session and retry.',
+          onRetry: refresh,
         );
       final rows = snap.data ?? [];
       if (rows.isEmpty)
-        return Center(child: Text('No ${widget.title.toLowerCase()} found.'));
+        return RefreshIndicator(
+          onRefresh: refresh,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            children: [
+              const SizedBox(height: 120),
+              const Icon(
+                Icons.inbox_outlined,
+                size: 46,
+                color: Color(0xFF16845B),
+              ),
+              const SizedBox(height: 14),
+              Center(
+                child: Text(
+                  'Nothing to review',
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 7),
+              Center(child: Text('No ${widget.title.toLowerCase()} found.')),
+            ],
+          ),
+        );
       return RefreshIndicator(
         onRefresh: refresh,
         child: ListView.builder(
@@ -733,13 +786,15 @@ class _AdminQueuePageState extends State<_AdminQueuePage> {
             final actor = row['moderator'] is Map
                 ? Map<String, dynamic>.from(row['moderator'])
                 : <String, dynamic>{};
-            final title = widget.kind == 'kyc'
+            final title = widget.kind == 'kyc' || widget.kind == 'kyc_review'
                 ? (user['displayName'] ?? user['username'] ?? 'KYC appeal')
                       .toString()
                 : widget.kind == 'audit'
                 ? (row['action'] ?? 'Privileged action').toString()
                 : 'Delivery attempts: ${row['attempts'] ?? 0}';
-            final detail = widget.kind == 'kyc'
+            final detail = widget.kind == 'kyc_review'
+                ? 'Status: ${row['status']} • ${row['docType'] ?? 'Document'}\nName on document: ${row['nameOnDoc'] ?? row['fullName'] ?? 'Not available'}\nMasked number: ${row['maskedDocNumber'] ?? 'Unavailable'}${row['rejectionReason'] == null ? '' : '\nDecision note: ${row['rejectionReason']}'}'
+                : widget.kind == 'kyc'
                 ? 'Status: ${row['status']} • ${kyc['docType'] ?? 'Document'}\nReason: ${row['reason'] ?? 'Not supplied'}\nMasked number: ${kyc['maskedDocNumber'] ?? 'Unavailable'}'
                 : widget.kind == 'audit'
                 ? 'Actor: ${actor['displayName'] ?? actor['username'] ?? 'Unknown'}\nTarget: ${row['targetType']} / ${row['targetId']}\n${row['reason'] ?? ''}'
@@ -755,7 +810,7 @@ class _AdminQueuePageState extends State<_AdminQueuePage> {
                 subtitle: Text(detail),
                 trailing: widget.kind == 'audit'
                     ? null
-                    : widget.kind == 'kyc'
+                    : widget.kind == 'kyc' || widget.kind == 'kyc_review'
                     ? PopupMenuButton<String>(
                         enabled: !busy.contains(row['id']),
                         onSelected: (v) => act(row, v),
@@ -779,5 +834,105 @@ class _AdminQueuePageState extends State<_AdminQueuePage> {
         ),
       );
     },
+  );
+}
+
+class _KycDecisionDialog extends StatefulWidget {
+  const _KycDecisionDialog({
+    required this.title,
+    required this.label,
+    required this.requiredReason,
+  });
+  final String title;
+  final String label;
+  final bool requiredReason;
+
+  @override
+  State<_KycDecisionDialog> createState() => _KycDecisionDialogState();
+}
+
+class _KycDecisionDialogState extends State<_KycDecisionDialog> {
+  final controller = TextEditingController();
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    content: TextField(
+      controller: controller,
+      minLines: 2,
+      maxLines: 4,
+      maxLength: 1000,
+      decoration: InputDecoration(labelText: widget.label),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () {
+          final note = controller.text.trim();
+          if (widget.requiredReason && note.length < 5) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Add a review reason of at least 5 characters.'),
+              ),
+            );
+            return;
+          }
+          Navigator.pop(context, note);
+        },
+        child: const Text('Confirm'),
+      ),
+    ],
+  );
+}
+
+class _AdminQueueState extends StatelessWidget {
+  const _AdminQueueState({
+    required this.icon,
+    required this.title,
+    required this.message,
+    this.onRetry,
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+  final Future<void> Function()? onRetry;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(28),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 46, color: const Color(0xFF16845B)),
+          const SizedBox(height: 14),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 7),
+          Text(message, textAlign: TextAlign.center),
+          if (onRetry != null) ...[
+            const SizedBox(height: 14),
+            FilledButton.tonalIcon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Try again'),
+            ),
+          ],
+        ],
+      ),
+    ),
   );
 }

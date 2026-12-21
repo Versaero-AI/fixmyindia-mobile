@@ -17,18 +17,22 @@ class RealtimeService {
     String? baseUrl,
     Future<String?> Function()? cursorReader,
     Future<void> Function(String)? cursorWriter,
-  }) : _cursorReader = cursorReader ?? api.readRealtimeCursor,
+  }) : _api = api,
+       _cursorReader = cursorReader ?? api.readRealtimeCursor,
        _cursorWriter = cursorWriter ?? api.saveRealtimeCursor,
        _ticketProvider = ticketProvider ?? api.requestWebSocketTicket,
        _channelConnector = channelConnector ?? WebSocketChannel.connect,
-       _baseUrl = baseUrl ?? ApiService.baseUrl;
+       _baseUrlOverride = baseUrl;
 
   final Future<String?> Function() _cursorReader;
   final Future<void> Function(String) _cursorWriter;
   final Future<String> Function() _ticketProvider;
   final WebSocketChannel Function(Uri) _channelConnector;
-  final String _baseUrl;
+  final ApiService _api;
+  final String? _baseUrlOverride;
+  String get _baseUrl => _baseUrlOverride ?? _api.apiBaseUrl;
   final _events = StreamController<Map<String, dynamic>>.broadcast();
+  final _connectionEvents = StreamController<bool>.broadcast();
   WebSocketChannel? _channel;
   StreamSubscription<dynamic>? _subscription;
   Timer? _retryTimer;
@@ -39,6 +43,7 @@ class RealtimeService {
   int _retryAttempt = 0;
   String? _lastEventId;
   bool _cursorLoaded = false;
+  int _sessionGeneration = 0;
   Future<void> _cursorWriteChain = Future<void>.value();
   // Pub/sub live delivery can overlap the Redis replay sent on reconnect.
   // Suppress exact stream-event duplicates without growing memory forever.
@@ -48,7 +53,14 @@ class RealtimeService {
   final Map<String, bool> _inFlightAcknowledgements = {};
 
   Stream<Map<String, dynamic>> get events => _events.stream;
+  Stream<bool> get connectionEvents => _connectionEvents.stream;
   bool get isConnected => _channel != null;
+
+  void _setConnectionState(bool connected) {
+    if (_connectionEvents.isClosed) return;
+    _connectionEvents.add(connected);
+  }
+
   int get pendingAcknowledgementCount =>
       _pendingAcknowledgements.length + _inFlightAcknowledgements.length;
   String? get lastEventId => _lastEventId;
@@ -96,10 +108,11 @@ class RealtimeService {
   Future<void> _open() async {
     if (!_wanted || _disposed || _connecting || _channel != null) return;
     _connecting = true;
+    final generation = _sessionGeneration;
     try {
       if (!_cursorLoaded) {
         final savedCursor = await _cursorReader();
-        if (!_wanted || _disposed) return;
+        if (!_wanted || _disposed || generation != _sessionGeneration) return;
         if (savedCursor != null && savedCursor.isNotEmpty) {
           _lastEventId = savedCursor;
         }
@@ -108,7 +121,7 @@ class RealtimeService {
       final ticket = await _ticketProvider();
       // A sign-out/background transition may happen while the HTTPS ticket
       // request is pending. Never open a socket after the caller withdrew it.
-      if (!_wanted || _disposed) return;
+      if (!_wanted || _disposed || generation != _sessionGeneration) return;
       final base = Uri.parse(_baseUrl);
       final uri = base.replace(
         scheme: 'wss',
@@ -119,11 +132,12 @@ class RealtimeService {
       final channel = _channelConnector(uri);
       _channel = channel;
       await channel.ready.timeout(const Duration(seconds: 10));
-      if (!_wanted || _disposed) {
+      if (!_wanted || _disposed || generation != _sessionGeneration) {
         await channel.sink.close();
         return;
       }
       _retryAttempt = 0;
+      _setConnectionState(true);
       _subscription = channel.stream.listen(
         _onFrame,
         onError: (Object error, StackTrace stack) => _lost(channel),
@@ -141,6 +155,7 @@ class RealtimeService {
     } catch (_) {
       final failed = _channel;
       _channel = null;
+      _setConnectionState(false);
       _heartbeat?.cancel();
       _heartbeat = null;
       if (failed != null) {
@@ -236,6 +251,7 @@ class RealtimeService {
   void _lost(WebSocketChannel channel) {
     if (!identical(_channel, channel)) return;
     _channel = null;
+    _setConnectionState(false);
     _restoreInFlightAcknowledgements();
     _heartbeat?.cancel();
     _heartbeat = null;
@@ -251,8 +267,28 @@ class RealtimeService {
     _retryTimer = Timer(Duration(seconds: seconds), () => unawaited(_open()));
   }
 
+  /// Ends the current account's realtime session and drops every piece of
+  /// in-memory state that could otherwise cross an account boundary.
+  /// Call before clearing/replacing the authenticated token.
+  Future<void> resetForAccountChange() async {
+    await disconnect();
+    // Wait for queued cursor writes before clearing the persisted cursor.
+    await _cursorWriteChain;
+    _lastEventId = null;
+    _cursorLoaded = false;
+    _seenEventIds.clear();
+    _pendingAcknowledgements.clear();
+    _inFlightAcknowledgements.clear();
+    _retryAttempt = 0;
+    await _cursorWriter('');
+  }
+
   Future<void> disconnect() async {
+    // Invalidate any in-flight ticket/socket attempt before allowing a new
+    // account session to connect. A stale ticket must never bind to that one.
+    _sessionGeneration++;
     _wanted = false;
+    _setConnectionState(false);
     _restoreInFlightAcknowledgements();
     _retryTimer?.cancel();
     _heartbeat?.cancel();
@@ -268,6 +304,7 @@ class RealtimeService {
     _disposed = true;
     await disconnect();
     await _events.close();
+    await _connectionEvents.close();
   }
 }
 

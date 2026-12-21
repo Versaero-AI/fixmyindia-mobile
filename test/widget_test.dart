@@ -62,7 +62,8 @@ class _CaptureIssueClient extends http.BaseClient {
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    if (request is http.Request && request.method == 'POST') {
+    if (request is http.Request &&
+        (request.method == 'POST' || request.method == 'PATCH')) {
       payload = jsonDecode(request.body) as Map<String, dynamic>;
     }
     return http.StreamedResponse(
@@ -94,6 +95,21 @@ class _PagedPostsClient extends http.BaseClient {
 }
 
 void main() {
+  test('updateProfile can explicitly clear the public avatar path', () async {
+    final client = _CaptureIssueClient();
+    final service = ApiService(
+      client: client,
+      baseUrl: 'https://api.example.test',
+      tokenReader: () async => 'test-token',
+      tokenClearer: () async {},
+    );
+
+    await service.updateProfile({'avatarPath': null});
+
+    expect(client.payload, containsPair('avatarPath', null));
+    client.close();
+  });
+
   test(
     'createIssue sends a stable client request ID for idempotent retries',
     () async {
@@ -122,6 +138,51 @@ void main() {
         '550e8400-e29b-41d4-a716-446655440000',
       );
       expect(client.payload?['imageUrl'], '/files/report.jpg');
+      client.close();
+    },
+  );
+
+  test(
+    'createIssue sends incident provenance and per-photo GPS metadata',
+    () async {
+      final client = _CaptureIssueClient();
+      final service = ApiService(
+        client: client,
+        baseUrl: 'https://api.example.test',
+        tokenReader: () async => 'test-token',
+        tokenClearer: () async {},
+      );
+      final metadata = [
+        {
+          'latitude': 20.2961,
+          'longitude': 85.8245,
+          'gpsAddress': 'Bhubaneswar, Odisha',
+          'capturedAt': '2026-12-21T10:00:00.000Z',
+        },
+      ];
+
+      await service.createIssue(
+        imageUrl: '/files/primary.jpg',
+        attachments: const ['/files/extra.jpg'],
+        description: 'Broken road',
+        category: 'Road',
+        latitude: 20.31,
+        longitude: 85.84,
+        state: 'Odisha',
+        district: 'Khordha',
+        anonymous: true,
+        clientRequestId: '550e8400-e29b-41d4-a716-446655440000',
+        evidenceMetadata: metadata,
+        incidentAddress: 'Near Unit 4, Bhubaneswar',
+        locationSource: 'map_selected',
+      );
+
+      expect(client.payload?['attachments'], ['/files/extra.jpg']);
+      expect(client.payload?['evidenceMetadata'], metadata);
+      expect(client.payload?['incidentAddress'], 'Near Unit 4, Bhubaneswar');
+      expect(client.payload?['locationSource'], 'map_selected');
+      expect(client.payload?['lat'], 20.31);
+      expect(client.payload?['lng'], 85.84);
       client.close();
     },
   );
@@ -305,6 +366,41 @@ void main() {
     },
   );
 
+  test(
+    'account reset clears the replay cursor and in-memory event state',
+    () async {
+      final channel = _TestWebSocketChannel();
+      final writtenCursors = <String>[];
+      final service = RealtimeService(
+        ApiService(baseUrl: 'https://api.example.com'),
+        cursorReader: () async => '1734690000000-8',
+        cursorWriter: (id) async => writtenCursors.add(id),
+        ticketProvider: () async => 'ticket',
+        channelConnector: (_) => channel,
+      );
+
+      service.connect();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      channel.controller.add(jsonEncode({'type': 'connected'}));
+      channel.controller.add(
+        jsonEncode({
+          'type': 'message_created',
+          'eventId': '1734690000000-9',
+          'messageId': 'old-account-message',
+        }),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(service.lastEventId, '1734690000000-9');
+
+      await service.resetForAccountChange();
+      expect(service.lastEventId, isNull);
+      expect(service.pendingAcknowledgementCount, 0);
+      expect(writtenCursors.last, isEmpty);
+
+      await service.dispose();
+    },
+  );
+
   test('queues and upgrades receipts until realtime is connected', () async {
     final service = RealtimeService(
       ApiService(baseUrl: 'https://api.example.com'),
@@ -350,11 +446,12 @@ void main() {
   );
 
   testWidgets(
-    'shows API setup instructions before a service endpoint is configured',
+    'uses the built-in FMI endpoint without showing API setup to citizens',
     (tester) async {
       await tester.pumpWidget(const FixMyIndiaApp());
-      expect(find.text('Connect the service'), findsOneWidget);
-      expect(find.textContaining('API_BASE_URL'), findsOneWidget);
+      expect(find.text('Service address'), findsNothing);
+      expect(find.text('Connect to FixMyIndia'), findsNothing);
+      expect(find.text('Secure connection only'), findsNothing);
     },
   );
 

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'api_service.dart';
+import 'realtime_refresh.dart';
 
 const _govOpsGreen = Color(0xFF16845B);
 const _govOpsInk = Color(0xFF172B4D);
@@ -16,8 +17,8 @@ class GovernmentOperationsScreen extends StatefulWidget {
       _GovernmentOperationsScreenState();
 }
 
-class _GovernmentOperationsScreenState
-    extends State<GovernmentOperationsScreen> {
+class _GovernmentOperationsScreenState extends State<GovernmentOperationsScreen>
+    with RealtimeRefreshMixin<GovernmentOperationsScreen> {
   String _govtStatus = '';
   late Future<List<Map<String, dynamic>>> _posts;
 
@@ -25,6 +26,20 @@ class _GovernmentOperationsScreenState
   void initState() {
     super.initState();
     _load();
+    startRealtimeRefresh();
+  }
+
+  @override
+  bool shouldRefreshForRealtimeEvent(Map<String, dynamic> event) =>
+      event['type'] == 'domain_invalidation' &&
+      event['domain'] == 'post' &&
+      (event['action'] == 'report_created' ||
+          event['action'] == 'govt_status_changed' ||
+          event['action'] == 'govt_case_event_created');
+
+  @override
+  void onRealtimeRefresh() {
+    setState(_load);
   }
 
   void _load() {
@@ -103,17 +118,67 @@ class _GovernmentOperationsScreenState
                 return const Center(child: CircularProgressIndicator());
               if (snapshot.hasError)
                 return Center(
-                  child: TextButton(
-                    onPressed: _refresh,
-                    child: const Text(
-                      'Could not load jurisdiction queue. Retry',
+                  child: Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.cloud_off_outlined,
+                          size: 42,
+                          color: _govOpsGreen,
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Cases could not be loaded',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 17,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Check your connection and try again.',
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 8),
+                        FilledButton.tonalIcon(
+                          onPressed: _refresh,
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Try again'),
+                        ),
+                      ],
                     ),
                   ),
                 );
               final posts = snapshot.data ?? [];
               if (posts.isEmpty)
-                return const Center(
-                  child: Text('No active cases in this queue.'),
+                return ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  children: const [
+                    SizedBox(height: 100),
+                    Icon(
+                      Icons.assignment_turned_in_outlined,
+                      size: 48,
+                      color: _govOpsGreen,
+                    ),
+                    SizedBox(height: 12),
+                    Center(
+                      child: Text(
+                        'No active cases',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    SizedBox(height: 6),
+                    Center(
+                      child: Text(
+                        'Cases assigned to your jurisdiction will appear here.',
+                      ),
+                    ),
+                  ],
                 );
               return RefreshIndicator(
                 onRefresh: _refresh,
@@ -167,7 +232,8 @@ class _GovernmentCaseOperations extends StatefulWidget {
       _GovernmentCaseOperationsState();
 }
 
-class _GovernmentCaseOperationsState extends State<_GovernmentCaseOperations> {
+class _GovernmentCaseOperationsState extends State<_GovernmentCaseOperations>
+    with RealtimeRefreshMixin<_GovernmentCaseOperations> {
   late Future<List<dynamic>> _events;
   String _status = '';
   final _note = TextEditingController();
@@ -180,6 +246,12 @@ class _GovernmentCaseOperationsState extends State<_GovernmentCaseOperations> {
     _status = (widget.post['govtStatus'] ?? '').toString();
     _note.text = (widget.post['govtNote'] ?? '').toString();
     _load();
+    startRealtimeRefresh();
+  }
+
+  @override
+  void onRealtimeRefresh() {
+    setState(_load);
   }
 
   void _load() {

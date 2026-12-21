@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'api_service.dart';
+import 'realtime_refresh.dart';
 
 const _staffGreen = Color(0xFF16845B);
 const _staffInk = Color(0xFF172B4D);
@@ -12,7 +13,8 @@ class SupportStaffScreen extends StatefulWidget {
   State<SupportStaffScreen> createState() => _SupportStaffScreenState();
 }
 
-class _SupportStaffScreenState extends State<SupportStaffScreen> {
+class _SupportStaffScreenState extends State<SupportStaffScreen>
+    with RealtimeRefreshMixin<SupportStaffScreen> {
   String _status = '';
   bool _unassigned = false;
   bool _busy = false;
@@ -22,6 +24,16 @@ class _SupportStaffScreenState extends State<SupportStaffScreen> {
   void initState() {
     super.initState();
     _load();
+    startRealtimeRefresh();
+  }
+
+  @override
+  bool shouldRefreshForRealtimeEvent(Map<String, dynamic> event) =>
+      event['type'] == 'domain_invalidation' && event['domain'] == 'support';
+
+  @override
+  void onRealtimeRefresh() {
+    setState(_load);
   }
 
   void _load() {
@@ -139,15 +151,61 @@ class _SupportStaffScreenState extends State<SupportStaffScreen> {
                 return const Center(child: CircularProgressIndicator());
               if (snapshot.hasError)
                 return Center(
-                  child: TextButton(
-                    onPressed: _refresh,
-                    child: const Text('Could not load tickets. Retry'),
+                  child: Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.cloud_off_outlined,
+                          size: 42,
+                          color: _staffInk,
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Support inbox unavailable',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 17,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Check your connection and retry loading tickets.',
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 8),
+                        FilledButton.tonalIcon(
+                          onPressed: _refresh,
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Try again'),
+                        ),
+                      ],
+                    ),
                   ),
                 );
               final tickets = snapshot.data ?? [];
               if (tickets.isEmpty)
-                return const Center(
-                  child: Text('No tickets match these filters.'),
+                return ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  children: const [
+                    SizedBox(height: 100),
+                    Icon(Icons.inbox_outlined, size: 48, color: _staffInk),
+                    SizedBox(height: 12),
+                    Center(
+                      child: Text(
+                        'Inbox is clear',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    SizedBox(height: 6),
+                    Center(
+                      child: Text('No tickets match the current filters.'),
+                    ),
+                  ],
                 );
               return RefreshIndicator(
                 onRefresh: _refresh,

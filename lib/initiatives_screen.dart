@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'api_service.dart';
+import 'realtime_refresh.dart';
 import 'organization_management_screen.dart';
 
 const _green = Color(0xFF16845B);
@@ -12,7 +13,8 @@ class InitiativesScreen extends StatefulWidget {
   State<InitiativesScreen> createState() => _InitiativesScreenState();
 }
 
-class _InitiativesScreenState extends State<InitiativesScreen> {
+class _InitiativesScreenState extends State<InitiativesScreen>
+    with RealtimeRefreshMixin<InitiativesScreen> {
   late Future<List<dynamic>> _initiatives;
   late Future<List<dynamic>> _applications;
 
@@ -20,6 +22,15 @@ class _InitiativesScreenState extends State<InitiativesScreen> {
   void initState() {
     super.initState();
     _refresh();
+    startRealtimeRefresh();
+  }
+
+  @override
+  bool shouldRefreshForRealtimeEvent(Map<String, dynamic> event) => false;
+
+  @override
+  void onRealtimeRefresh() {
+    setState(_refresh);
   }
 
   void _refresh() {

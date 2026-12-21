@@ -1,16 +1,20 @@
 import 'dart:io';
 import 'dart:async';
+import 'dart:math' as math;
 
 // ignore_for_file: deprecated_member_use
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart'
+    show consolidateHttpClientResponseBytes;
+import 'package:camera/camera.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:image/image.dart' as img;
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
@@ -23,6 +27,7 @@ import 'delta_sync_service.dart';
 import 'delta_sync_store.dart';
 import 'chat_crypto.dart';
 import 'realtime_service.dart';
+import 'realtime_refresh.dart';
 import 'push_service.dart';
 import 'input_validation.dart';
 import 'map_utils.dart';
@@ -31,6 +36,7 @@ import 'initiative_outcome_review_screen.dart';
 import 'incoming_contribution_claims_screen.dart';
 import 'initiative_detail_management_screen.dart';
 import 'support_screen.dart';
+
 import 'government_case_screen.dart';
 import 'government_operations_screen.dart';
 import 'government_resolution_review_screen.dart';
@@ -39,12 +45,21 @@ import 'voice_report_screen.dart';
 import 'moderation_screen.dart';
 import 'support_staff_screen.dart';
 
+final picker = ImagePicker();
+
 const ink = Color(0xFF172B4D);
 const green = Color(0xFF16845B);
 const canvas = Color(0xFFF5F7F5);
+final ValueNotifier<int> _homeTabRequest = ValueNotifier<int>(-1);
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final savedUrl = await ApiService.readSavedBaseUrl();
+  api = ApiService(
+    baseUrl: ApiService.baseUrl.isNotEmpty
+        ? ApiService.baseUrl
+        : (savedUrl ?? ''),
+  );
   runApp(const FixMyIndiaApp());
 }
 
@@ -58,11 +73,134 @@ class FixMyIndiaApp extends StatelessWidget {
     theme: ThemeData(
       useMaterial3: true,
       scaffoldBackgroundColor: canvas,
-      colorScheme: ColorScheme.fromSeed(seedColor: green, primary: green),
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: green,
+        primary: green,
+        surface: Colors.white,
+      ),
+      textTheme: const TextTheme(
+        headlineSmall: TextStyle(
+          color: ink,
+          fontSize: 25,
+          height: 1.15,
+          fontWeight: FontWeight.w900,
+          letterSpacing: -0.55,
+        ),
+        titleLarge: TextStyle(
+          color: ink,
+          fontSize: 20,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -0.25,
+        ),
+        titleMedium: TextStyle(
+          color: ink,
+          fontSize: 16,
+          fontWeight: FontWeight.w700,
+        ),
+        bodyLarge: TextStyle(color: Color(0xFF263B35), height: 1.45),
+        bodyMedium: TextStyle(color: Color(0xFF52635B), height: 1.4),
+        labelLarge: TextStyle(fontWeight: FontWeight.w700),
+      ),
       appBarTheme: const AppBarTheme(
         backgroundColor: canvas,
         foregroundColor: ink,
         elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: false,
+        titleTextStyle: TextStyle(
+          color: ink,
+          fontSize: 20,
+          fontWeight: FontWeight.w900,
+          letterSpacing: -0.35,
+        ),
+        toolbarHeight: 62,
+      ),
+      cardTheme: CardThemeData(
+        color: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: const BorderSide(color: Color(0xFFE8EEE9)),
+        ),
+      ),
+      listTileTheme: const ListTileThemeData(
+        iconColor: green,
+        textColor: ink,
+        contentPadding: EdgeInsets.symmetric(horizontal: 18, vertical: 3),
+        minVerticalPadding: 10,
+      ),
+      dividerTheme: const DividerThemeData(
+        color: Color(0xFFE8EEE9),
+        thickness: 1,
+        space: 1,
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: const Color(0xFFF0F5F1),
+        selectedColor: const Color(0xFFDDF2E7),
+        side: const BorderSide(color: Color(0xFFE2EAE4)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        labelStyle: const TextStyle(color: ink, fontWeight: FontWeight.w600),
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        height: 72,
+        elevation: 8,
+        backgroundColor: Colors.white,
+        indicatorColor: const Color(0xFFDDF2E7),
+        labelTextStyle: const WidgetStatePropertyAll(
+          TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+        ),
+        iconTheme: const WidgetStatePropertyAll(IconThemeData(size: 23)),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: ink,
+        contentTextStyle: const TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w600,
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: const Color(0xFFF3F8F4),
+        surfaceTintColor: Colors.transparent,
+        elevation: 14,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+        titleTextStyle: const TextStyle(
+          color: ink,
+          fontSize: 21,
+          fontWeight: FontWeight.w800,
+        ),
+        contentTextStyle: const TextStyle(
+          color: Color(0xFF475467),
+          height: 1.4,
+        ),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: Color(0xFFF7FAF8),
+        surfaceTintColor: Colors.transparent,
+        showDragHandle: true,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: const Color(0xFFF7FAF8),
+        surfaceTintColor: Colors.transparent,
+        elevation: 10,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      ),
+      dropdownMenuTheme: DropdownMenuThemeData(
+        menuStyle: MenuStyle(
+          backgroundColor: const WidgetStatePropertyAll(Color(0xFFF7FAF8)),
+          surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+          elevation: const WidgetStatePropertyAll(10),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          ),
+        ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
@@ -101,17 +239,22 @@ class BrandMark extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(
-      color: green,
-      borderRadius: BorderRadius.circular(size * .27),
-    ),
-    child: Icon(
-      Icons.location_city_rounded,
-      color: Colors.white,
-      size: size * .58,
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(size * .27),
+    child: ColoredBox(
+      color: ink,
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Transform.scale(
+          scale: 1.28,
+          child: Image.asset(
+            'assets/branding/fixmyindia-app-icon.png',
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.high,
+          ),
+        ),
+      ),
     ),
   );
 }
@@ -125,6 +268,10 @@ class AuthGate extends StatefulWidget {
 class _AuthGateState extends State<AuthGate> {
   bool loading = true;
   bool signedIn = false;
+  bool checkingKyc = false;
+  bool kycVerified = false;
+  bool needsUsername = false;
+  String? kycCheckError;
   StreamSubscription<void>? _authExpirySubscription;
 
   @override
@@ -140,12 +287,72 @@ class _AuthGateState extends State<AuthGate> {
         setState(() {
           signedIn = token != null && token.isNotEmpty;
           loading = false;
+          checkingKyc = signedIn;
         });
+        if (token != null && token.isNotEmpty) unawaited(_checkKyc());
       }
     });
   }
 
+  Future<void> _checkKyc() async {
+    if (mounted) {
+      setState(() {
+        checkingKyc = true;
+        kycCheckError = null;
+      });
+    }
+    try {
+      final platform = await api.fetchPlatformConfig();
+      final features = platform['features'] is Map
+          ? Map<String, dynamic>.from(platform['features'] as Map)
+          : <String, dynamic>{};
+      final enabled = features['kyc'] != false;
+      final profile = await api.get('/users/me');
+      final hasUsername =
+          profile is Map &&
+          profile['username'] is String &&
+          (profile['username'] as String).trim().isNotEmpty;
+      final status = enabled ? await api.fetchKyc() : null;
+      if (!mounted) return;
+      setState(() {
+        needsUsername = !hasUsername;
+        kycVerified = !enabled || status?['status'] == 'verified';
+        checkingKyc = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        kycCheckError = e.toString();
+        checkingKyc = false;
+      });
+    }
+  }
+
+  void _signedIn() {
+    setState(() {
+      signedIn = true;
+      checkingKyc = true;
+      kycVerified = false;
+      needsUsername = false;
+      kycCheckError = null;
+    });
+    unawaited(_checkKyc());
+  }
+
+  Future<void> _signOut() async {
+    await realtime.resetForAccountChange();
+    await api.logout();
+    if (!mounted) return;
+    setState(() {
+      signedIn = false;
+      checkingKyc = false;
+      kycVerified = false;
+      kycCheckError = null;
+    });
+  }
+
   Future<void> signOut() async {
+    await realtime.resetForAccountChange();
     await api.logout();
     if (mounted) setState(() => signedIn = false);
   }
@@ -159,6 +366,54 @@ class _AuthGateState extends State<AuthGate> {
   @override
   Widget build(BuildContext context) {
     if (!api.isConfigured) return const ApiSetupNotice();
+    if (loading || (signedIn && checkingKyc)) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator(color: green)),
+      );
+    }
+    if (signedIn && kycCheckError != null) {
+      return Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.verified_user_outlined,
+                  color: green,
+                  size: 42,
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'We need to check your identity status before opening FixMyIndia.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: ink, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 12),
+                Text(kycCheckError!, textAlign: TextAlign.center),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: _checkKyc,
+                  child: const Text('Try again'),
+                ),
+                TextButton(onPressed: _signOut, child: const Text('Sign out')),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    if (signedIn && needsUsername) {
+      return UsernameSetupScreen(onComplete: _checkKyc, onSignOut: _signOut);
+    }
+    if (signedIn && !kycVerified) {
+      return KycScreen(
+        requiredGate: true,
+        onStatusChanged: _checkKyc,
+        onSignOut: _signOut,
+      );
+    }
     if (loading) {
       return const Scaffold(
         body: Center(child: CircularProgressIndicator(color: green)),
@@ -166,51 +421,421 @@ class _AuthGateState extends State<AuthGate> {
     }
     return signedIn
         ? HomeShell(onSignOut: signOut)
-        : LoginScreen(onSignedIn: () => setState(() => signedIn = true));
+        : LoginScreen(onSignedIn: _signedIn);
   }
 }
 
-class ApiSetupNotice extends StatelessWidget {
-  const ApiSetupNotice({super.key});
+class UsernameSetupScreen extends StatefulWidget {
+  const UsernameSetupScreen({
+    super.key,
+    required this.onComplete,
+    required this.onSignOut,
+  });
+  final Future<void> Function() onComplete;
+  final Future<void> Function() onSignOut;
+
+  @override
+  State<UsernameSetupScreen> createState() => _UsernameSetupScreenState();
+}
+
+class _UsernameSetupScreenState extends State<UsernameSetupScreen> {
+  final username = TextEditingController();
+  Timer? checkTimer;
+  bool checking = false;
+  bool available = false;
+  bool saving = false;
+  String feedback = 'Choose a unique username for your FixMyIndia account.';
+
+  @override
+  void dispose() {
+    checkTimer?.cancel();
+    username.dispose();
+    super.dispose();
+  }
+
+  void check(String value) {
+    checkTimer?.cancel();
+    final candidate = value.trim().toLowerCase();
+    if (!RegExp(r'^[a-z0-9_]{3,20}$').hasMatch(candidate)) {
+      setState(() {
+        checking = false;
+        available = false;
+        feedback = candidate.isEmpty
+            ? 'A username is required for every account.'
+            : 'Use 3–20 lowercase letters, numbers or underscores.';
+      });
+      return;
+    }
+    setState(() {
+      checking = true;
+      available = false;
+      feedback = 'Checking availability…';
+    });
+    checkTimer = Timer(const Duration(milliseconds: 400), () async {
+      try {
+        final result = await api.checkUsername(candidate);
+        if (!mounted || username.text.trim().toLowerCase() != candidate) return;
+        setState(() {
+          checking = false;
+          available = result['available'] == true;
+          feedback = available
+              ? '@$candidate is available'
+              : '@$candidate is already taken';
+        });
+      } catch (_) {
+        if (mounted && username.text.trim().toLowerCase() == candidate) {
+          setState(() {
+            checking = false;
+            available = false;
+            feedback = 'Could not check availability. Try again.';
+          });
+        }
+      }
+    });
+  }
+
+  Future<void> save() async {
+    if (!available || saving) return;
+    setState(() => saving = true);
+    try {
+      await api.updateProfile({'username': username.text.trim().toLowerCase()});
+      await widget.onComplete();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          available = false;
+          feedback = e.toString();
+        });
+      }
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(
       child: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const BrandMark(size: 72),
-              const SizedBox(height: 22),
-              const Text(
-                'Connect the service',
-                style: TextStyle(
-                  color: ink,
-                  fontSize: 25,
-                  fontWeight: FontWeight.w900,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(26),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.alternate_email_rounded,
+                  color: green,
+                  size: 44,
                 ),
-              ),
-              const SizedBox(height: 10),
-              const Text(
-                'FixMyIndia only connects to a valid HTTPS API address. A domain is optional: a publicly trusted certificate can secure the server IP directly.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Color(0xFF667085), height: 1.5),
-              ),
-              const SizedBox(height: 20),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
+                const SizedBox(height: 22),
+                const Text(
+                  'Choose your username',
+                  style: TextStyle(
+                    color: ink,
+                    fontSize: 27,
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
-                child: const SelectableText(
-                  'flutter run --dart-define=API_BASE_URL=https://YOUR_PUBLIC_IP',
+                const SizedBox(height: 8),
+                const Text(
+                  'Every FixMyIndia account needs a unique username. People can use it to find and message you.',
+                  style: TextStyle(color: Color(0xFF667085), height: 1.45),
+                ),
+                const SizedBox(height: 22),
+                TextField(
+                  controller: username,
+                  autocorrect: false,
+                  textCapitalization: TextCapitalization.none,
+                  maxLength: 20,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9_]')),
+                  ],
+                  onChanged: check,
+                  decoration: InputDecoration(
+                    labelText: 'Username',
+                    prefixText: '@',
+                    counterText: '',
+                    helperText: feedback,
+                    helperStyle: TextStyle(
+                      color: available ? green : const Color(0xFF667085),
+                    ),
+                    suffixIcon: checking
+                        ? const Padding(
+                            padding: EdgeInsets.all(14),
+                            child: SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          )
+                        : available
+                        ? const Icon(Icons.check_circle, color: green)
+                        : null,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                ElevatedButton(
+                  onPressed: available && !checking && !saving ? save : null,
+                  child: Text(saving ? 'Saving…' : 'Continue'),
+                ),
+                Center(
+                  child: TextButton(
+                    onPressed: saving ? null : widget.onSignOut,
+                    child: const Text('Sign out'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class ApiSetupNotice extends StatefulWidget {
+  const ApiSetupNotice({super.key});
+  @override
+  State<ApiSetupNotice> createState() => _ApiSetupNoticeState();
+}
+
+class _ApiSetupNoticeState extends State<ApiSetupNotice> {
+  final controller = TextEditingController();
+  bool saving = false;
+  String? error;
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> connect() async {
+    final value = controller.text.trim().replaceFirst(RegExp(r'/+$'), '');
+    if (!ApiService.isSecureApiBaseUrl(value)) {
+      setState(
+        () => error =
+            'Enter a valid HTTPS address, for example https://api.example.in',
+      );
+      return;
+    }
+    setState(() {
+      saving = true;
+      error = null;
+    });
+    final previousUrl = api.apiBaseUrl;
+    try {
+      api.configureBaseUrl(value);
+      await api.fetchPlatformConfig();
+      await ApiService.saveBaseUrl(value);
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(builder: (_) => const AuthGate()),
+      );
+    } catch (e) {
+      if (ApiService.isSecureApiBaseUrl(previousUrl)) {
+        api.configureBaseUrl(previousUrl);
+      }
+      if (mounted) {
+        setState(() {
+          saving = false;
+          error =
+              'Could not connect to this API. Check the address and server, then try again. Details: $e';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 30, 24, 24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Center(child: BrandMark(size: 68)),
+                const SizedBox(height: 28),
+                const Text(
+                  'Your community,\nconnected.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, color: ink),
+                  style: TextStyle(
+                    color: ink,
+                    fontSize: 29,
+                    height: 1.12,
+                    letterSpacing: -0.7,
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 12),
+                const Text(
+                  'Connect this app to the FixMyIndia service to report issues, follow progress and work with your community.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Color(0xFF667085),
+                    fontSize: 14,
+                    height: 1.55,
+                  ),
+                ),
+                const SizedBox(height: 30),
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: const Color(0xFFE6ECE8)),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x0D172B4D),
+                        blurRadius: 24,
+                        offset: Offset(0, 10),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEAF5EF),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Icon(
+                              Icons.link_rounded,
+                              color: green,
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Service address',
+                                  style: TextStyle(
+                                    color: ink,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                                SizedBox(height: 2),
+                                Text(
+                                  'Enter the official HTTPS API URL',
+                                  style: TextStyle(
+                                    color: Color(0xFF667085),
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 18),
+                      TextField(
+                        controller: controller,
+                        keyboardType: TextInputType.url,
+                        textInputAction: TextInputAction.go,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        decoration: const InputDecoration(
+                          hintText: 'https://api.example.in',
+                          prefixIcon: Icon(Icons.language_rounded),
+                        ),
+                        onSubmitted: (_) => saving ? null : connect(),
+                      ),
+                      if (error != null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF1F0),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(
+                                Icons.error_outline_rounded,
+                                color: Color(0xFFB42318),
+                                size: 18,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  error!,
+                                  style: const TextStyle(
+                                    color: Color(0xFFB42318),
+                                    fontSize: 12,
+                                    height: 1.4,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 18),
+                      ElevatedButton.icon(
+                        onPressed: saving ? null : connect,
+                        icon: saving
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.arrow_forward_rounded),
+                        label: Text(
+                          saving
+                              ? 'Connecting securely…'
+                              : 'Connect to FixMyIndia',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+                const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.verified_user_outlined, color: green, size: 17),
+                    SizedBox(width: 7),
+                    Flexible(
+                      child: Text(
+                        'Secure connection only',
+                        style: TextStyle(
+                          color: ink,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 7),
+                const Text(
+                  'A publicly trusted TLS certificate is required. HTTP and self-signed certificates are not accepted.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Color(0xFF667085),
+                    fontSize: 11,
+                    height: 1.45,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -228,6 +853,11 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final phone = TextEditingController();
   final otp = TextEditingController();
+  final username = TextEditingController();
+  Timer? _usernameTimer;
+  bool _checkingUsername = false;
+  bool? _usernameAvailable;
+  String? _usernameFeedback;
   bool requested = false;
   bool busy = false;
   String? error;
@@ -236,7 +866,58 @@ class _LoginScreenState extends State<LoginScreen> {
   void dispose() {
     phone.dispose();
     otp.dispose();
+    username.dispose();
+    _usernameTimer?.cancel();
     super.dispose();
+  }
+
+  void _checkUsername(String value) {
+    _usernameTimer?.cancel();
+    final candidate = value.trim().toLowerCase();
+    if (candidate.isEmpty) {
+      setState(() {
+        _checkingUsername = false;
+        _usernameAvailable = null;
+        _usernameFeedback = null;
+      });
+      return;
+    }
+    if (!RegExp(r'^[a-z0-9_]{3,20}$').hasMatch(candidate)) {
+      setState(() {
+        _checkingUsername = false;
+        _usernameAvailable = false;
+        _usernameFeedback =
+            'Use 3–20 lowercase letters, numbers or underscores.';
+      });
+      return;
+    }
+    setState(() {
+      _checkingUsername = true;
+      _usernameAvailable = null;
+      _usernameFeedback = 'Checking availability…';
+    });
+    _usernameTimer = Timer(const Duration(milliseconds: 400), () async {
+      try {
+        final result = await api.checkUsername(candidate);
+        if (!mounted || username.text.trim().toLowerCase() != candidate) return;
+        final available = result['available'] == true;
+        setState(() {
+          _checkingUsername = false;
+          _usernameAvailable = available;
+          _usernameFeedback = available
+              ? '@$candidate is available'
+              : '@$candidate is already taken';
+        });
+      } catch (_) {
+        if (mounted && username.text.trim().toLowerCase() == candidate) {
+          setState(() {
+            _checkingUsername = false;
+            _usernameAvailable = null;
+            _usernameFeedback = 'Availability check failed. It will be checked when you continue.';
+          });
+        }
+      }
+    });
   }
 
   Future<void> requestCode() async {
@@ -268,7 +949,11 @@ class _LoginScreenState extends State<LoginScreen> {
       error = null;
     });
     try {
-      await api.verifyOtp(phone.text.trim(), otp.text.trim());
+      await api.verifyOtp(
+        phone.text.trim(),
+        otp.text.trim(),
+        username: username.text.trim(),
+      );
       if (mounted) widget.onSignedIn();
     } on ApiException catch (e) {
       if (mounted) setState(() => error = e.message);
@@ -330,6 +1015,50 @@ class _LoginScreenState extends State<LoginScreen> {
                     prefixText: '+91  ',
                     prefixIcon: Icon(Icons.phone_rounded),
                     counterText: '',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: username,
+                  enabled: !busy,
+                  autocorrect: false,
+                  textCapitalization: TextCapitalization.none,
+                  maxLength: 20,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9_]')),
+                  ],
+                  onChanged: _checkUsername,
+                  decoration: InputDecoration(
+                    labelText: 'Username',
+                    hintText: 'Required for new accounts',
+                    prefixText: '@',
+                    prefixIcon: const Icon(Icons.alternate_email_rounded),
+                    counterText: '',
+                    helperText: _usernameFeedback ?? 'Required the first time you sign in. You can leave it blank for an existing account.',
+                    helperStyle: TextStyle(
+                      color: _usernameAvailable == false
+                          ? const Color(0xFFB42318)
+                          : _usernameAvailable == true
+                          ? green
+                          : const Color(0xFF667085),
+                    ),
+                    suffixIcon: _checkingUsername
+                        ? const Padding(
+                            padding: EdgeInsets.all(14),
+                            child: SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          )
+                        : _usernameAvailable == true
+                        ? const Icon(Icons.check_circle, color: green)
+                        : _usernameAvailable == false
+                        ? const Icon(
+                            Icons.error_outline,
+                            color: Color(0xFFB42318),
+                          )
+                        : null,
                   ),
                 ),
                 if (requested) ...[
@@ -412,6 +1141,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int tab = 0;
+  int inboxTab = 0;
   String? browseState;
   String? browseDistrict;
   String locationLabel = 'Detecting your location…';
@@ -423,16 +1153,37 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   StreamSubscription<Map<String, dynamic>>? _notificationEvents;
   StreamSubscription<bool>? _pushEvents;
 
+  void _handleHomeTabRequest() {
+    final requested = _homeTabRequest.value;
+    if (requested >= 0 && requested < 5 && mounted) {
+      setState(() => tab = requested);
+      _homeTabRequest.value = -1;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    _homeTabRequest.addListener(_handleHomeTabRequest);
     WidgetsBinding.instance.addObserver(this);
     realtime.connect();
     unawaited(_syncDeltaFeed());
     _refreshUnread();
     _notificationEvents = realtime.events.listen((_) => _refreshUnread());
     _pushEvents = pushService.events.listen((opened) {
-      if (opened && mounted) setState(() => tab = 4);
+      if (opened && mounted) {
+        setState(() {
+          tab = 3;
+          inboxTab = 2;
+        });
+      } else if (!opened && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('New notification received.'),
+            duration: Duration(seconds: 3),
+          ),
+        );
+      }
       _refreshUnread();
     });
     unawaited(pushService.initialize());
@@ -454,6 +1205,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _homeTabRequest.removeListener(_handleHomeTabRequest);
     WidgetsBinding.instance.removeObserver(this);
     _notificationEvents?.cancel();
     _pushEvents?.cancel();
@@ -498,11 +1250,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     setState(() {
       _voiceDraft = transcript;
       _voiceSubmissionId = submissionId;
-      tab = 3;
+      tab = 2;
     });
   }
 
   void _reportSubmitted() {
+    notifyAppDataChanged();
     setState(() {
       tab = 0;
       _voiceDraft = null;
@@ -511,84 +1264,269 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   Future<void> _signOut() async {
-    await realtime.disconnect();
-    await pushService.unregister();
+    // A push-token cleanup failure must never trap the user in a session.
+    try {
+      await realtime.disconnect();
+    } catch (_) {}
+    try {
+      await pushService.unregister();
+    } catch (_) {}
     await widget.onSignOut();
+  }
+
+  Future<(String, String)?> _resolveCurrentLocation() async {
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Turn on GPS/location services and try again.'),
+          ),
+        );
+      }
+      return null;
+    }
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission == LocationPermission.deniedForever) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Location permission is blocked. Enable it in Android Settings > Apps > FixMyIndia > Permissions.',
+            ),
+          ),
+        );
+      }
+      return null;
+    }
+    if (permission == LocationPermission.denied) return null;
+    final position = await Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+        timeLimit: Duration(seconds: 20),
+      ),
+    );
+    final marks = await Geocoding().placemarkFromCoordinates(
+      position.latitude,
+      position.longitude,
+    );
+    if (marks.isEmpty) return null;
+    final place = marks.first;
+    final city =
+        [place.locality, place.subAdministrativeArea, place.subLocality]
+            .whereType<String>()
+            .map((value) => value.trim())
+            .firstWhere((value) => value.isNotEmpty, orElse: () => '');
+    final state = place.administrativeArea?.trim() ?? '';
+    if (city.isEmpty || state.isEmpty) return null;
+    return (city, state);
   }
 
   Future<void> _detectLocation() async {
     try {
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied)
-        permission = await Geolocator.requestPermission();
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        if (mounted) setState(() => locationLabel = 'Choose your city');
-        return;
-      }
-      final p = await Geolocator.getCurrentPosition();
-      final marks = await Geocoding().placemarkFromCoordinates(
-        p.latitude,
-        p.longitude,
-      );
-      final place = marks.isNotEmpty ? marks.first : null;
-      final city = place?.locality?.trim().isNotEmpty == true
-          ? place!.locality!.trim()
-          : (place?.subAdministrativeArea ?? 'Your area');
-      final state = place?.administrativeArea ?? '';
-      if (!mounted) return;
+      final result = await _resolveCurrentLocation();
+      if (result == null || !mounted) return;
       setState(() {
-        locationLabel = [
-          city,
-          state,
-        ].whereType<String>().where((v) => v.isNotEmpty).join(', ');
-        browseDistrict ??= city;
-        browseState ??= state;
+        browseDistrict = result.$1;
+        browseState = result.$2;
+        locationLabel = '${result.$1}, ${result.$2}';
       });
-    } catch (_) {
-      if (mounted) setState(() => locationLabel = 'Choose your city');
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not detect your location: $error')),
+        );
+      }
     }
   }
 
   Future<void> _chooseCity() async {
     final stateController = TextEditingController(text: browseState ?? '');
     final cityController = TextEditingController(text: browseDistrict ?? '');
+    var locating = false;
+    const states = <String>[
+      'Andhra Pradesh',
+      'Arunachal Pradesh',
+      'Assam',
+      'Bihar',
+      'Chhattisgarh',
+      'Goa',
+      'Gujarat',
+      'Haryana',
+      'Himachal Pradesh',
+      'Jharkhand',
+      'Karnataka',
+      'Kerala',
+      'Madhya Pradesh',
+      'Maharashtra',
+      'Manipur',
+      'Meghalaya',
+      'Mizoram',
+      'Nagaland',
+      'Odisha',
+      'Punjab',
+      'Rajasthan',
+      'Sikkim',
+      'Tamil Nadu',
+      'Telangana',
+      'Tripura',
+      'Uttar Pradesh',
+      'Uttarakhand',
+      'West Bengal',
+      'Andaman and Nicobar Islands',
+      'Chandigarh',
+      'Dadra and Nagar Haveli and Daman and Diu',
+      'Delhi',
+      'Jammu and Kashmir',
+      'Ladakh',
+      'Lakshadweep',
+      'Puducherry',
+    ];
     final selected = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Explore another city'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: cityController,
-              decoration: const InputDecoration(labelText: 'City / district'),
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('Explore another city'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Autocomplete<String>(
+                initialValue: TextEditingValue(text: cityController.text),
+                optionsBuilder: (value) {
+                  final query = value.text.trim().toLowerCase();
+                  if (query.isEmpty) return const Iterable<String>.empty();
+                  const places = <String>[
+                    'Pune',
+                    'Mumbai',
+                    'Nagpur',
+                    'Nashik',
+                    'Thane',
+                    'Kolhapur',
+                    'Aurangabad',
+                    'Solapur',
+                    'Bhubaneswar',
+                    'Cuttack',
+                    'Puri',
+                    'Nayagarh',
+                    'Daspalla',
+                    'Rourkela',
+                    'Sambalpur',
+                    'Berhampur',
+                    'Delhi',
+                    'Bengaluru',
+                    'Hyderabad',
+                    'Chennai',
+                    'Kolkata',
+                    'Ahmedabad',
+                    'Jaipur',
+                    'Lucknow',
+                    'Patna',
+                    'Ranchi',
+                  ];
+                  return places.where(
+                    (place) => place.toLowerCase().contains(query),
+                  );
+                },
+                onSelected: (value) => cityController.text = value,
+                fieldViewBuilder: (context, controller, focusNode, onSubmit) {
+                  controller.text = cityController.text;
+                  controller.addListener(
+                    () => cityController.text = controller.text,
+                  );
+                  return TextField(
+                    controller: controller,
+                    focusNode: focusNode,
+                    decoration: const InputDecoration(
+                      labelText: 'City / district',
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 10),
+              Autocomplete<String>(
+                initialValue: TextEditingValue(text: stateController.text),
+                optionsBuilder: (value) {
+                  final query = value.text.trim().toLowerCase();
+                  if (query.isEmpty) return const Iterable<String>.empty();
+                  return states.where(
+                    (state) => state.toLowerCase().contains(query),
+                  );
+                },
+                onSelected: (value) => stateController.text = value,
+                fieldViewBuilder: (context, controller, focusNode, onSubmit) {
+                  controller.text = stateController.text;
+                  controller.addListener(
+                    () => stateController.text = controller.text,
+                  );
+                  return TextField(
+                    controller: controller,
+                    focusNode: focusNode,
+                    decoration: const InputDecoration(labelText: 'State'),
+                  );
+                },
+              ),
+              TextButton.icon(
+                onPressed: locating
+                    ? null
+                    : () async {
+                        setDialogState(() => locating = true);
+                        try {
+                          final result = await _resolveCurrentLocation();
+                          if (result != null) {
+                            cityController.text = result.$1;
+                            stateController.text = result.$2;
+                            if (dialogContext.mounted) {
+                              setDialogState(() {});
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Location found: ${result.$1}, ${result.$2}',
+                                  ),
+                                ),
+                              );
+                            }
+                          }
+                        } catch (error) {
+                          if (dialogContext.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Location lookup failed: $error'),
+                              ),
+                            );
+                          }
+                        } finally {
+                          if (dialogContext.mounted)
+                            setDialogState(() => locating = false);
+                        }
+                      },
+                icon: locating
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.my_location),
+                label: Text(
+                  locating
+                      ? 'Finding your location…'
+                      : 'Use my current location',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
             ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: stateController,
-              decoration: const InputDecoration(labelText: 'State'),
-            ),
-            TextButton.icon(
-              onPressed: () {
-                Navigator.pop(context, false);
-                _detectLocation();
-              },
-              icon: const Icon(Icons.my_location),
-              label: const Text('Use my current location'),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Apply'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Apply'),
-          ),
-        ],
       ),
     );
     if (selected == true &&
@@ -601,6 +1539,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         locationLabel = '${browseDistrict!}, ${browseState!}';
       });
     }
+    stateController.dispose();
+    cityController.dispose();
   }
 
   @override
@@ -615,60 +1555,116 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           onChooseCity: _chooseCity,
         ),
         MapExplorerScreen(stateName: browseState, districtName: browseDistrict),
-        MapOperationsScreen(
-          stateName: browseState,
-          districtName: browseDistrict,
-        ),
         ReportScreen(
           onSubmitted: _reportSubmitted,
           voiceTranscript: _voiceDraft,
           voiceSubmissionId: _voiceSubmissionId,
         ),
-        InboxScreen(onNotificationsChanged: _refreshUnread),
+        InboxScreen(
+          onNotificationsChanged: _refreshUnread,
+          initialTab: inboxTab,
+        ),
         ProfileScreen(
           onSignOut: _signOut,
           onUseVoiceTranscript: _useVoiceTranscript,
         ),
       ],
     ),
-    bottomNavigationBar: NavigationBar(
-      selectedIndex: tab,
-      onDestinationSelected: (value) => setState(() => tab = value),
-      backgroundColor: Colors.white,
-      indicatorColor: const Color(0xFFDDF2E7),
-      destinations: [
-        NavigationDestination(
-          icon: Icon(Icons.dynamic_feed_outlined),
-          selectedIcon: Icon(Icons.dynamic_feed),
-          label: 'Updates',
+    bottomNavigationBar: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        StreamBuilder<bool>(
+          stream: realtime.connectionEvents,
+          initialData: realtime.isConnected,
+          builder: (context, snapshot) {
+            final connected = snapshot.data == true;
+            final tint = connected
+                ? const Color(0xFF16845B)
+                : const Color(0xFFB7791F);
+            return Container(
+              height: 30,
+              width: double.infinity,
+              color: connected
+                  ? const Color(0xFFF0F8F3)
+                  : const Color(0xFFFFF8E8),
+              alignment: Alignment.center,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    connected ? Icons.wifi_rounded : Icons.wifi_find_rounded,
+                    size: 14,
+                    color: tint,
+                  ),
+                  const SizedBox(width: 7),
+                  Text(
+                    connected
+                        ? 'LIVE UPDATES ACTIVE'
+                        : 'RECONNECTING TO LIVE UPDATES',
+                    style: TextStyle(
+                      color: tint,
+                      fontSize: 9,
+                      letterSpacing: 0.8,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  if (!connected) ...[
+                    const SizedBox(width: 7),
+                    SizedBox(
+                      width: 10,
+                      height: 10,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.5,
+                        color: tint,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            );
+          },
         ),
-        NavigationDestination(
-          icon: Icon(Icons.map_outlined),
-          selectedIcon: Icon(Icons.map),
-          label: 'Map',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.tune_outlined),
-          selectedIcon: Icon(Icons.tune),
-          label: 'Map Ops',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.add_a_photo_outlined),
-          selectedIcon: Icon(Icons.add_a_photo),
-          label: 'Create',
-        ),
-        NavigationDestination(
-          icon: _InboxNavIcon(count: unreadNotifications, selected: false),
-          selectedIcon: _InboxNavIcon(
-            count: unreadNotifications,
-            selected: true,
-          ),
-          label: 'Inbox',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.person_outline),
-          selectedIcon: Icon(Icons.person),
-          label: 'Profile',
+        NavigationBar(
+          selectedIndex: tab,
+          onDestinationSelected: (value) {
+            if (value != tab) notifyAppDataChanged();
+            setState(() {
+              tab = value;
+              if (value == 3 && unreadNotifications > 0) inboxTab = 2;
+            });
+          },
+          backgroundColor: Colors.white,
+          indicatorColor: const Color(0xFFDDF2E7),
+          destinations: [
+            NavigationDestination(
+              icon: Icon(Icons.dynamic_feed_outlined),
+              selectedIcon: Icon(Icons.dynamic_feed),
+              label: 'Updates',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.map_outlined),
+              selectedIcon: Icon(Icons.map),
+              label: 'Map',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.add_a_photo_outlined),
+              selectedIcon: Icon(Icons.add_a_photo),
+              label: 'Create',
+            ),
+            NavigationDestination(
+              icon: _InboxNavIcon(count: unreadNotifications, selected: false),
+              selectedIcon: _InboxNavIcon(
+                count: unreadNotifications,
+                selected: true,
+              ),
+              label: 'Inbox',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.person_outline),
+              selectedIcon: Icon(Icons.person),
+              label: 'Profile',
+            ),
+          ],
         ),
       ],
     ),
@@ -726,46 +1722,60 @@ class FeedScreen extends StatefulWidget {
   State<FeedScreen> createState() => _FeedScreenState();
 }
 
-class _FeedScreenState extends State<FeedScreen> {
+class _FeedScreenState extends State<FeedScreen>
+    with RealtimeRefreshMixin<FeedScreen> {
   late Future<List<dynamic>> posts;
   final FeedCache _feedCache = FeedCache();
-  bool followingOnly = false;
+  int feedMode = 0; // Timeline, Nearby, Following
   bool _showingCachedFeed = false;
   @override
   void initState() {
     super.initState();
     posts = _fetch();
+    startRealtimeRefresh();
+  }
+
+  @override
+  bool shouldRefreshForRealtimeEvent(Map<String, dynamic> event) =>
+      event['type'] == 'domain_invalidation' && event['domain'] == 'post';
+
+  @override
+  void onRealtimeRefresh() {
+    setState(() {
+      posts = _fetch();
+    });
   }
 
   @override
   void didUpdateWidget(covariant FeedScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!followingOnly &&
+    if (feedMode != 2 &&
         (oldWidget.stateName != widget.stateName ||
             oldWidget.districtName != widget.districtName)) {
       posts = _fetch();
     }
   }
 
-  Future<List<dynamic>> _fetch({bool? following}) async {
-    final useFollowing = following ?? followingOnly;
+  Future<List<dynamic>> _fetch({int? mode}) async {
+    final selectedMode = mode ?? feedMode;
+    final useFollowing = selectedMode == 2;
     if (useFollowing) {
       if (mounted) setState(() => _showingCachedFeed = false);
       return api.fetchPosts(
-        state: widget.stateName,
-        district: widget.districtName,
+        state: selectedMode == 1 ? widget.stateName : null,
+        district: selectedMode == 1 ? widget.districtName : null,
         following: true,
       );
     }
     try {
       final rows = await api.fetchPosts(
-        state: widget.stateName,
-        district: widget.districtName,
+        state: selectedMode == 1 ? widget.stateName : null,
+        district: selectedMode == 1 ? widget.districtName : null,
       );
       await _feedCache.save(
         rows,
-        state: widget.stateName,
-        district: widget.districtName,
+        state: selectedMode == 1 ? widget.stateName : null,
+        district: selectedMode == 1 ? widget.districtName : null,
       );
       if (mounted) setState(() => _showingCachedFeed = false);
       return rows;
@@ -793,11 +1803,11 @@ class _FeedScreenState extends State<FeedScreen> {
     }
   }
 
-  Future<void> _setFeed(bool following) async {
-    if (followingOnly == following) return;
-    final next = _fetch(following: following);
+  Future<void> _setFeed(int mode) async {
+    if (feedMode == mode) return;
+    final next = _fetch(mode: mode);
     setState(() {
-      followingOnly = following;
+      feedMode = mode;
       posts = next;
     });
     try {
@@ -809,6 +1819,41 @@ class _FeedScreenState extends State<FeedScreen> {
     final next = _fetch();
     setState(() => posts = next);
     await next;
+  }
+
+  Future<void> _deleteFeedPost(Map<String, dynamic> post) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete this post?'),
+        content: const Text('The post will be removed from public view.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await api.delete(
+        '/posts/' + Uri.encodeComponent((post['id'] ?? '').toString()),
+      );
+      notifyAppDataChanged();
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Post deleted.')));
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not delete post: $error')),
+        );
+    }
   }
 
   @override
@@ -848,8 +1893,17 @@ class _FeedScreenState extends State<FeedScreen> {
                     ),
                   ),
                   IconButton(
-                    onPressed: refresh,
-                    icon: const Icon(Icons.refresh_rounded, color: ink),
+                    tooltip: 'Search FixMyIndia',
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const PeopleSearchScreen(),
+                      ),
+                    ),
+                    icon: const Icon(
+                      Icons.search_rounded,
+                      color: ink,
+                      size: 28,
+                    ),
                   ),
                 ],
               ),
@@ -959,7 +2013,7 @@ class _FeedScreenState extends State<FeedScreen> {
                       ),
                     ),
                   ),
-                  SegmentedButton<bool>(
+                  SegmentedButton<int>(
                     showSelectedIcon: false,
                     style: SegmentedButton.styleFrom(
                       textStyle: const TextStyle(
@@ -970,10 +2024,11 @@ class _FeedScreenState extends State<FeedScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 9),
                     ),
                     segments: const [
-                      ButtonSegment(value: false, label: Text('Nearby')),
-                      ButtonSegment(value: true, label: Text('Following')),
+                      ButtonSegment(value: 0, label: Text('Timeline')),
+                      ButtonSegment(value: 1, label: Text('Nearby')),
+                      ButtonSegment(value: 2, label: Text('Following')),
                     ],
-                    selected: {followingOnly},
+                    selected: {feedMode},
                     onSelectionChanged: (value) => _setFeed(value.first),
                   ),
                 ],
@@ -1056,13 +2111,17 @@ class _FeedScreenState extends State<FeedScreen> {
                       );
                     }
                     final itemIndex = index - (_showingCachedFeed ? 1 : 0);
-                    return items[itemIndex] is Map
-                        ? IssueCard(
-                            post: Map<String, dynamic>.from(
-                              items[itemIndex] as Map,
-                            ),
-                          )
-                        : const SizedBox.shrink();
+                    if (items[itemIndex] is! Map)
+                      return const SizedBox.shrink();
+                    final post = Map<String, dynamic>.from(
+                      items[itemIndex] as Map,
+                    );
+                    return IssueCard(
+                      post: post,
+                      onDelete: post['canDelete'] == true
+                          ? () => _deleteFeedPost(post)
+                          : null,
+                    );
                   },
                 );
               },
@@ -1074,6 +2133,23 @@ class _FeedScreenState extends State<FeedScreen> {
   );
 }
 
+List<List<Map<String, dynamic>>> _groupNearbyMapReports(
+  List<Map<String, dynamic>> reports,
+) {
+  // At country/region zoom, nearby reports share a coarse geographic cell.
+  // The map's zoom controls let users progressively expand dense groups.
+  const cellSize = 0.025;
+  final groups = <String, List<Map<String, dynamic>>>{};
+  for (final report in reports) {
+    final point = reportMapPoint(report);
+    if (point == null) continue;
+    final key =
+        '${(point.latitude / cellSize).floor()}:${(point.longitude / cellSize).floor()}';
+    groups.putIfAbsent(key, () => []).add(report);
+  }
+  return groups.values.toList();
+}
+
 class MapExplorerScreen extends StatefulWidget {
   const MapExplorerScreen({super.key, this.stateName, this.districtName});
   final String? stateName;
@@ -1082,16 +2158,33 @@ class MapExplorerScreen extends StatefulWidget {
   State<MapExplorerScreen> createState() => _MapExplorerScreenState();
 }
 
-class _MapExplorerScreenState extends State<MapExplorerScreen> {
+class _MapExplorerScreenState extends State<MapExplorerScreen>
+    with RealtimeRefreshMixin<MapExplorerScreen> {
   final mapController = MapController();
   late Future<List<dynamic>> reports;
   LatLng? me;
   bool mapReady = false;
+  bool _locating = false;
+  String? _selectedReportId;
   @override
   void initState() {
     super.initState();
     _load();
+    startRealtimeRefresh();
     WidgetsBinding.instance.addPostFrameCallback((_) => _locate());
+  }
+
+  @override
+  bool shouldRefreshForRealtimeEvent(Map<String, dynamic> event) =>
+      event['type'] == 'domain_invalidation' &&
+      event['domain'] == 'post' &&
+      (event['action'] == 'report_created' ||
+          event['action'] == 'govt_status_changed' ||
+          event['action'] == 'govt_case_event_created');
+
+  @override
+  void onRealtimeRefresh() {
+    setState(_load);
   }
 
   @override
@@ -1111,13 +2204,36 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
   }
 
   Future<void> _locate() async {
+    if (_locating) return;
+    setState(() => _locating = true);
     try {
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied)
-        permission = await Geolocator.requestPermission();
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever)
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Turn on location services to find your position.'),
+            ),
+          );
+        }
         return;
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Location permission is needed to centre the map on you.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
       final p = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
@@ -1125,9 +2241,20 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
         ),
       );
       if (!mounted) return;
-      setState(() => me = LatLng(p.latitude, p.longitude));
-      if (mapReady) mapController.move(me!, 14);
-    } catch (_) {}
+      final position = LatLng(p.latitude, p.longitude);
+      setState(() => me = position);
+      if (mapReady) mapController.move(position, 14);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not get your location. Please try again.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
   }
 
   @override
@@ -1150,8 +2277,17 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
               ),
               IconButton(
                 tooltip: 'My location',
-                onPressed: _locate,
-                icon: const Icon(Icons.my_location, color: green),
+                onPressed: _locating ? null : _locate,
+                icon: _locating
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: green,
+                        ),
+                      )
+                    : const Icon(Icons.my_location, color: green),
               ),
               IconButton(
                 tooltip: 'Refresh reports',
@@ -1216,57 +2352,81 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
                                 ),
                               ),
                             ),
-                          ...items.map(
-                            (p) => Marker(
-                              point: reportMapPoint(p)!,
-                              width: 42,
-                              height: 42,
-                              child: IconButton(
-                                icon: const Icon(
-                                  Icons.location_on,
-                                  color: green,
-                                  size: 36,
+                          ..._groupNearbyMapReports(items).map((group) {
+                            final first = group.first;
+                            final point = reportMapPoint(first)!;
+                            if (group.length == 1) {
+                              return Marker(
+                                point: point,
+                                width: 42,
+                                height: 42,
+                                child: IconButton(
+                                  tooltip:
+                                      (first['category'] ?? 'Community report')
+                                          .toString(),
+                                  icon: Icon(
+                                    Icons.location_on,
+                                    color: _selectedReportId == first['id']
+                                        ? Colors.orange
+                                        : green,
+                                    size: _selectedReportId == first['id']
+                                        ? 40
+                                        : 36,
+                                  ),
+                                  onPressed: () {
+                                    setState(
+                                      () => _selectedReportId = first['id']
+                                          ?.toString(),
+                                    );
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) => ReportDetailScreen(
+                                          initialPost: first,
+                                        ),
+                                      ),
+                                    );
+                                  },
                                 ),
-                                onPressed: () => showModalBottomSheet<void>(
-                                  context: context,
-                                  builder: (context) => SafeArea(
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(20),
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            (p['category'] ??
-                                                    'Community report')
-                                                .toString(),
-                                            style: const TextStyle(
-                                              color: ink,
-                                              fontSize: 19,
-                                              fontWeight: FontWeight.w900,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 8),
-                                          Text(
-                                            (p['description'] ?? '').toString(),
-                                          ),
-                                          const SizedBox(height: 8),
-                                          Text(
-                                            '${p['district'] ?? ''}, ${p['state'] ?? ''}',
-                                            style: const TextStyle(
-                                              color: green,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                        ],
+                              );
+                            }
+                            final lat =
+                                group
+                                    .map((p) => reportMapPoint(p)!.latitude)
+                                    .reduce((a, b) => a + b) /
+                                group.length;
+                            final lon =
+                                group
+                                    .map((p) => reportMapPoint(p)!.longitude)
+                                    .reduce((a, b) => a + b) /
+                                group.length;
+                            return Marker(
+                              point: LatLng(lat, lon),
+                              width: 54,
+                              height: 54,
+                              child: Material(
+                                color: green,
+                                shape: const CircleBorder(),
+                                elevation: 4,
+                                child: InkWell(
+                                  customBorder: const CircleBorder(),
+                                  onTap: () => mapController.move(
+                                    LatLng(lat, lon),
+                                    mapController.camera.zoom + 2,
+                                  ),
+                                  child: Center(
+                                    child: Text(
+                                      '${group.length}',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 16,
                                       ),
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
-                          ),
+                            );
+                          }),
                         ],
                       ),
                     ],
@@ -1292,11 +2452,72 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
                       ),
                     ),
                   ),
-                  if (snapshot.hasError)
+                  if (snapshot.connectionState == ConnectionState.waiting)
                     const Center(
-                      child: Text(
-                        'Could not load map reports',
-                        style: TextStyle(color: ink),
+                      child: Card(
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: green,
+                                ),
+                              ),
+                              SizedBox(width: 10),
+                              Text(
+                                'Loading reports…',
+                                style: TextStyle(
+                                  color: ink,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (snapshot.hasError)
+                    Center(
+                      child: Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text(
+                                'Could not load map reports',
+                                style: TextStyle(color: ink),
+                              ),
+                              TextButton.icon(
+                                onPressed: () => setState(_load),
+                                icon: const Icon(Icons.refresh),
+                                label: const Text('Try again'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (snapshot.connectionState == ConnectionState.done &&
+                      !snapshot.hasError &&
+                      items.isEmpty)
+                    const Center(
+                      child: Card(
+                        child: Padding(
+                          padding: EdgeInsets.all(14),
+                          child: Text(
+                            'No mapped reports in this area yet.',
+                            style: TextStyle(color: ink),
+                          ),
+                        ),
                       ),
                     ),
                   const Positioned(
@@ -1320,6 +2541,305 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
   );
 }
 
+class ReportDetailScreen extends StatefulWidget {
+  const ReportDetailScreen({super.key, required this.initialPost});
+  final Map<String, dynamic> initialPost;
+
+  @override
+  State<ReportDetailScreen> createState() => _ReportDetailScreenState();
+}
+
+class _ReportDetailScreenState extends State<ReportDetailScreen>
+    with RealtimeRefreshMixin<ReportDetailScreen> {
+  late Map<String, dynamic> _post;
+  late Future<List<dynamic>> _comments;
+  late Future<List<dynamic>> _events;
+  bool _canDeletePost = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _post = Map<String, dynamic>.from(widget.initialPost);
+    _load();
+    startRealtimeRefresh();
+  }
+
+  @override
+  bool shouldRefreshForRealtimeEvent(Map<String, dynamic> event) =>
+      event['type'] == 'domain_invalidation' &&
+      event['domain'] == 'post' &&
+      (event['postId'] == _post['id'] ||
+          event['action'] == 'report_created' ||
+          event['action'] == 'govt_status_changed' ||
+          event['action'] == 'govt_case_event_created' ||
+          event['action'] == 'vote_changed');
+
+  @override
+  void onRealtimeRefresh() {
+    setState(_load);
+  }
+
+  void _load() {
+    final id = Uri.encodeComponent((_post['id'] ?? '').toString());
+    _comments = api.get('/comments/post/$id?limit=100&offset=0').then((value) {
+      if (value is! List)
+        throw const ApiException('Invalid comments response.');
+      return value;
+    });
+    _events = api.get('/govt/posts/$id/events?limit=50&offset=0').then((value) {
+      if (value is! List)
+        throw const ApiException('Invalid timeline response.');
+      return value;
+    });
+    api
+        .get('/posts/$id')
+        .then((value) {
+          if (!mounted || value is! Map) return;
+          setState(() {
+            _post = Map<String, dynamic>.from(value);
+            _canDeletePost = value['canDelete'] == true;
+          });
+        })
+        .catchError((_) {});
+  }
+
+  Future<void> _refresh() async {
+    setState(_load);
+    await Future.wait([_comments, _events]);
+  }
+
+  Future<void> _deletePost() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete this post?'),
+        content: const Text(
+          'The post will be removed from public view. This action will be recorded for moderation audit.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await api.delete(
+        '/posts/${Uri.encodeComponent((_post['id'] ?? '').toString())}',
+      );
+      notifyAppDataChanged();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Post deleted.')));
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not delete post: $error')));
+    }
+  }
+
+  Future<void> _openDiscussion() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => CommentsSheet(postId: (_post['id'] ?? '').toString()),
+    );
+    if (mounted) await _refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('Report details'),
+      actions: [
+        if (_canDeletePost)
+          IconButton(
+            tooltip: 'Delete post',
+            onPressed: _deletePost,
+            icon: const Icon(Icons.delete_outline),
+          ),
+      ],
+    ),
+    body: RefreshIndicator(
+      onRefresh: _refresh,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 28),
+        children: [
+          IssueCard(
+            post: _post,
+            showOptions: false,
+            onDelete: _canDeletePost ? _deletePost : null,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 18, 8, 8),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Discussion',
+                    style: TextStyle(
+                      color: ink,
+                      fontSize: 19,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _openDiscussion,
+                  icon: const Icon(Icons.add_comment_outlined, size: 18),
+                  label: const Text('Add comment'),
+                ),
+              ],
+            ),
+          ),
+          FutureBuilder<List<dynamic>>(
+            future: _comments,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting)
+                return const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(18),
+                    child: CircularProgressIndicator(color: green),
+                  ),
+                );
+              if (snapshot.hasError)
+                return TextButton.icon(
+                  onPressed: _refresh,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Comments unavailable. Retry'),
+                );
+              final rows = snapshot.data ?? [];
+              if (rows.isEmpty)
+                return const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text(
+                    'No comments yet. Start the discussion from the report card.',
+                  ),
+                );
+              return Column(
+                children: rows.map((item) {
+                  final comment = item is Map
+                      ? Map<String, dynamic>.from(item)
+                      : <String, dynamic>{};
+                  final author = comment['user'] is Map
+                      ? ((comment['user']['displayName'] ??
+                                comment['user']['username'] ??
+                                'Community member')
+                            .toString())
+                      : 'Community member';
+                  return Card(
+                    color: Colors.white,
+                    elevation: 0,
+                    child: ListTile(
+                      leading: const CircleAvatar(
+                        backgroundColor: Color(0xFFE6F4EC),
+                        child: Icon(Icons.person_outline, color: green),
+                      ),
+                      title: Text(
+                        author,
+                        style: const TextStyle(
+                          color: ink,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                        ),
+                      ),
+                      subtitle: Padding(
+                        padding: const EdgeInsets.only(top: 5),
+                        child: Text(
+                          (comment['text'] ?? comment['content'] ?? '')
+                              .toString(),
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              );
+            },
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(8, 22, 8, 8),
+            child: Text(
+              'Government timeline',
+              style: TextStyle(
+                color: ink,
+                fontSize: 19,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ),
+          FutureBuilder<List<dynamic>>(
+            future: _events,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting)
+                return const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(18),
+                    child: CircularProgressIndicator(color: green),
+                  ),
+                );
+              if (snapshot.hasError)
+                return TextButton.icon(
+                  onPressed: _refresh,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Timeline unavailable. Retry'),
+                );
+              final rows = snapshot.data ?? [];
+              if (rows.isEmpty)
+                return const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text('No official updates have been recorded yet.'),
+                );
+              return Column(
+                children: rows.map((item) {
+                  final event = item is Map
+                      ? Map<String, dynamic>.from(item)
+                      : <String, dynamic>{};
+                  final type = (event['eventType'] ?? 'case update')
+                      .toString()
+                      .replaceAll('_', ' ');
+                  final date = DateTime.tryParse(
+                    (event['createdAt'] ?? '').toString(),
+                  )?.toLocal();
+                  return Card(
+                    color: Colors.white,
+                    elevation: 0,
+                    child: ListTile(
+                      leading: const Icon(
+                        Icons.verified_outlined,
+                        color: green,
+                      ),
+                      title: Text(
+                        type,
+                        style: const TextStyle(
+                          color: ink,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      subtitle: Text(
+                        date == null
+                            ? 'Date unavailable'
+                            : DateFormat('d MMM yyyy · h:mm a').format(date),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              );
+            },
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 class MapOperationsScreen extends StatefulWidget {
   const MapOperationsScreen({super.key, this.stateName, this.districtName});
   final String? stateName;
@@ -1328,9 +2848,11 @@ class MapOperationsScreen extends StatefulWidget {
   State<MapOperationsScreen> createState() => _MapOperationsScreenState();
 }
 
-class _MapOperationsScreenState extends State<MapOperationsScreen> {
+class _MapOperationsScreenState extends State<MapOperationsScreen>
+    with RealtimeRefreshMixin<MapOperationsScreen> {
   final mapController = MapController();
   final searchController = TextEditingController();
+  final searchFieldFocus = FocusNode();
   late Future<List<dynamic>> reports;
   LatLng? me;
   bool showReports = true;
@@ -1338,12 +2860,27 @@ class _MapOperationsScreenState extends State<MapOperationsScreen> {
   String category = 'All categories';
   List<String> availableCategories = const ['All categories'];
   bool mapReady = false;
+  String? _selectedReportId;
 
   @override
   void initState() {
     super.initState();
     _load();
+    startRealtimeRefresh();
     WidgetsBinding.instance.addPostFrameCallback((_) => _locate());
+  }
+
+  @override
+  bool shouldRefreshForRealtimeEvent(Map<String, dynamic> event) =>
+      event['type'] == 'domain_invalidation' &&
+      event['domain'] == 'post' &&
+      (event['action'] == 'report_created' ||
+          event['action'] == 'govt_status_changed' ||
+          event['action'] == 'govt_case_event_created');
+
+  @override
+  void onRealtimeRefresh() {
+    setState(_load);
   }
 
   @override
@@ -1357,6 +2894,7 @@ class _MapOperationsScreenState extends State<MapOperationsScreen> {
   @override
   void dispose() {
     searchController.dispose();
+    searchFieldFocus.dispose();
     super.dispose();
   }
 
@@ -1424,434 +2962,445 @@ class _MapOperationsScreenState extends State<MapOperationsScreen> {
   }
 
   void _openReport(Map<String, dynamic> p) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                (p['category'] ?? 'Community report').toString(),
-                style: const TextStyle(
-                  color: ink,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text((p['description'] ?? '').toString()),
-              const SizedBox(height: 10),
-              Text(
-                [
-                  p['district'],
-                  p['state'],
-                ].where((v) => v != null && v.toString().isNotEmpty).join(', '),
-                style: const TextStyle(
-                  color: green,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Status: ${(p['status'] ?? 'Active').toString()}',
-                style: const TextStyle(color: Color(0xFF667085), fontSize: 12),
-              ),
-            ],
-          ),
-        ),
-      ),
+    setState(() => _selectedReportId = p['id']?.toString());
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => ReportDetailScreen(initialPost: p)),
     );
   }
 
   @override
-  Widget build(BuildContext context) => SafeArea(
-    child: Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 8),
-          child: Row(
-            children: [
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Map operations',
-                      style: TextStyle(
-                        color: ink,
-                        fontSize: 24,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    Text(
-                      'Control layers and inspect reports',
-                      style: TextStyle(color: Color(0xFF667085), fontSize: 12),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                tooltip: 'Refresh map data',
-                onPressed: () => setState(_load),
-                icon: const Icon(Icons.refresh_rounded, color: ink),
-              ),
-              IconButton(
-                tooltip: 'Find my location',
-                onPressed: _locate,
-                icon: const Icon(Icons.my_location, color: green),
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Column(
-            children: [
-              TextField(
-                controller: searchController,
-                onChanged: (_) => setState(() {}),
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: 'Search reports, categories or areas',
-                  prefixIcon: const Icon(Icons.search),
-                  suffixIcon: searchController.text.isEmpty
-                      ? null
-                      : IconButton(
-                          onPressed: () {
-                            searchController.clear();
-                            setState(() {});
-                          },
-                          icon: const Icon(Icons.close),
-                        ),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      value: category,
-                      isDense: true,
-                      decoration: InputDecoration(
-                        labelText: 'Report layer',
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                      ),
-                      initialValue: availableCategories.contains(category)
-                          ? category
-                          : 'All categories',
-                      items: availableCategories.map((value) {
-                        return DropdownMenuItem<String>(
-                          value: value,
-                          child: Text(value, overflow: TextOverflow.ellipsis),
-                        );
-                      }).toList(),
-                      onChanged: (v) =>
-                          setState(() => category = v ?? 'All categories'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Column(
+  Widget build(BuildContext context) => Material(
+    color: canvas,
+    child: SafeArea(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 8),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SizedBox(
-                        height: 30,
-                        child: Row(
-                          children: [
-                            Switch(
-                              value: showReports,
-                              onChanged: (v) => setState(() => showReports = v),
-                              materialTapTargetSize:
-                                  MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            const Text(
-                              'Reports',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      SizedBox(
-                        height: 30,
-                        child: Row(
-                          children: [
-                            Switch(
-                              value: showMyLocation,
-                              onChanged: (v) =>
-                                  setState(() => showMyLocation = v),
-                              materialTapTargetSize:
-                                  MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            const Text(
-                              'Me',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-        Expanded(
-          child: FutureBuilder<List<dynamic>>(
-            future: reports,
-            builder: (context, snapshot) {
-              final all = (snapshot.data ?? [])
-                  .whereType<Map>()
-                  .map((e) => Map<String, dynamic>.from(e))
-                  .where((e) => reportMapPoint(e) != null)
-                  .toList();
-              final q = searchController.text.trim().toLowerCase();
-              final items = all.where((p) {
-                final matchesCategory =
-                    category == 'All categories' ||
-                    (p['category'] ?? '').toString().toLowerCase().contains(
-                      category.toLowerCase(),
-                    );
-                final haystack = [
-                  p['description'],
-                  p['category'],
-                  p['district'],
-                  p['state'],
-                ].join(' ').toLowerCase();
-                return matchesCategory && (q.isEmpty || haystack.contains(q));
-              }).toList();
-              final center =
-                  me ??
-                  (items.isNotEmpty
-                      ? reportMapPoint(items.first)!
-                      : const LatLng(20.5937, 78.9629));
-              return Stack(
-                children: [
-                  FlutterMap(
-                    mapController: mapController,
-                    options: MapOptions(
-                      initialCenter: center,
-                      initialZoom: me == null ? 5 : 13,
-                      onMapReady: () {
-                        mapReady = true;
-                        if (me != null) mapController.move(me!, 14);
-                      },
-                    ),
-                    children: [
-                      TileLayer(
-                        urlTemplate:
-                            'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                        userAgentPackageName: 'in.fixmyindia.fixmyindia_mobile',
-                      ),
-                      MarkerLayer(
-                        markers: [
-                          if (showMyLocation && me != null)
-                            Marker(
-                              point: me!,
-                              width: 54,
-                              height: 54,
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: Colors.blue.withValues(alpha: .16),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: Colors.blue,
-                                    width: 2,
-                                  ),
-                                ),
-                                child: const Icon(
-                                  Icons.person_pin_circle,
-                                  color: Colors.blue,
-                                  size: 38,
-                                ),
-                              ),
-                            ),
-                          if (showReports)
-                            ...items.map(
-                              (p) => Marker(
-                                point: reportMapPoint(p)!,
-                                width: 44,
-                                height: 44,
-                                child: IconButton(
-                                  tooltip: (p['category'] ?? 'Community report')
-                                      .toString(),
-                                  onPressed: () => _openReport(p),
-                                  icon: const Icon(
-                                    Icons.location_on,
-                                    color: green,
-                                    size: 36,
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  Positioned(
-                    left: 10,
-                    top: 10,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 11,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: const [
-                          BoxShadow(color: Color(0x22000000), blurRadius: 8),
-                        ],
-                      ),
-                      child: Text(
-                        '${showReports ? items.length : 0} visible / ${all.length} reports',
-                        style: const TextStyle(
+                      Text(
+                        'Map operations',
+                        style: TextStyle(
                           color: ink,
-                          fontWeight: FontWeight.w800,
+                          fontSize: 24,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      Text(
+                        'Control layers and inspect reports',
+                        style: TextStyle(
+                          color: Color(0xFF667085),
                           fontSize: 12,
                         ),
                       ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Search reports, categories or areas',
+                  onPressed: () =>
+                      FocusScope.of(context).requestFocus(searchFieldFocus),
+                  icon: const Icon(Icons.search_rounded, color: ink),
+                ),
+                IconButton(
+                  tooltip: 'Find my location',
+                  onPressed: _locate,
+                  icon: const Icon(Icons.my_location, color: green),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              children: [
+                TextField(
+                  controller: searchController,
+                  focusNode: searchFieldFocus,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: 'Search reports, categories or areas',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: searchController.text.isEmpty
+                        ? null
+                        : IconButton(
+                            onPressed: () {
+                              searchController.clear();
+                              setState(() {});
+                            },
+                            icon: const Icon(Icons.close),
+                          ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
                     ),
                   ),
-                  Positioned(
-                    right: 10,
-                    bottom: 26,
-                    child: Column(
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        value: category,
+                        isDense: true,
+                        decoration: InputDecoration(
+                          labelText: 'Report layer',
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                        ),
+                        initialValue: availableCategories.contains(category)
+                            ? category
+                            : 'All categories',
+                        items: availableCategories.map((value) {
+                          return DropdownMenuItem<String>(
+                            value: value,
+                            child: Text(value, overflow: TextOverflow.ellipsis),
+                          );
+                        }).toList(),
+                        onChanged: (v) =>
+                            setState(() => category = v ?? 'All categories'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        FloatingActionButton.small(
-                          heroTag: 'mapops_zoom_in',
-                          onPressed: () => mapController.move(
-                            mapController.camera.center,
-                            mapController.camera.zoom + 1,
+                        SizedBox(
+                          height: 30,
+                          child: Row(
+                            children: [
+                              FilterChip(
+                                label: const Text('Reports'),
+                                selected: showReports,
+                                onSelected: (v) =>
+                                    setState(() => showReports = v),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            ],
                           ),
-                          child: const Icon(Icons.add),
                         ),
-                        const SizedBox(height: 6),
-                        FloatingActionButton.small(
-                          heroTag: 'mapops_zoom_out',
-                          onPressed: () => mapController.move(
-                            mapController.camera.center,
-                            mapController.camera.zoom - 1,
+                        SizedBox(
+                          height: 30,
+                          child: Row(
+                            children: [
+                              FilterChip(
+                                label: const Text('Me'),
+                                selected: showMyLocation,
+                                onSelected: (v) =>
+                                    setState(() => showMyLocation = v),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            ],
                           ),
-                          child: const Icon(Icons.remove),
-                        ),
-                        const SizedBox(height: 6),
-                        FloatingActionButton.small(
-                          heroTag: 'mapops_recenter',
-                          onPressed: me == null
-                              ? _locate
-                              : () => mapController.move(me!, 14),
-                          child: const Icon(Icons.gps_fixed),
                         ),
                       ],
                     ),
-                  ),
-                  if (snapshot.connectionState == ConnectionState.waiting)
-                    const Center(
-                      child: CircularProgressIndicator(color: green),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: FutureBuilder<List<dynamic>>(
+              future: reports,
+              builder: (context, snapshot) {
+                final all = (snapshot.data ?? [])
+                    .whereType<Map>()
+                    .map((e) => Map<String, dynamic>.from(e))
+                    .where((e) => reportMapPoint(e) != null)
+                    .toList();
+                final q = searchController.text.trim().toLowerCase();
+                final items = all.where((p) {
+                  final matchesCategory =
+                      category == 'All categories' ||
+                      (p['category'] ?? '').toString().toLowerCase().contains(
+                        category.toLowerCase(),
+                      );
+                  final haystack = [
+                    p['description'],
+                    p['category'],
+                    p['district'],
+                    p['state'],
+                  ].join(' ').toLowerCase();
+                  return matchesCategory && (q.isEmpty || haystack.contains(q));
+                }).toList();
+                final center =
+                    me ??
+                    (items.isNotEmpty
+                        ? reportMapPoint(items.first)!
+                        : const LatLng(20.5937, 78.9629));
+                return Stack(
+                  children: [
+                    FlutterMap(
+                      mapController: mapController,
+                      options: MapOptions(
+                        initialCenter: center,
+                        initialZoom: me == null ? 5 : 13,
+                        onMapReady: () {
+                          mapReady = true;
+                          if (me != null) mapController.move(me!, 14);
+                        },
+                      ),
+                      children: [
+                        TileLayer(
+                          urlTemplate:
+                              'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                          userAgentPackageName:
+                              'in.fixmyindia.fixmyindia_mobile',
+                        ),
+                        MarkerLayer(
+                          markers: [
+                            if (showMyLocation && me != null)
+                              Marker(
+                                point: me!,
+                                width: 54,
+                                height: 54,
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: Colors.blue.withValues(alpha: .16),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: Colors.blue,
+                                      width: 2,
+                                    ),
+                                  ),
+                                  child: const Icon(
+                                    Icons.person_pin_circle,
+                                    color: Colors.blue,
+                                    size: 38,
+                                  ),
+                                ),
+                              ),
+                            if (showReports)
+                              ..._groupNearbyMapReports(items).map((group) {
+                                final first = group.first;
+                                final point = reportMapPoint(first)!;
+                                if (group.length == 1) {
+                                  return Marker(
+                                    point: point,
+                                    width: 42,
+                                    height: 42,
+                                    child: IconButton(
+                                      tooltip:
+                                          (first['category'] ??
+                                                  'Community report')
+                                              .toString(),
+                                      icon: Icon(
+                                        Icons.location_on,
+                                        color: _selectedReportId == first['id']
+                                            ? Colors.orange
+                                            : green,
+                                        size: _selectedReportId == first['id']
+                                            ? 40
+                                            : 36,
+                                      ),
+                                      onPressed: () => _openReport(first),
+                                    ),
+                                  );
+                                }
+                                final lat =
+                                    group
+                                        .map((p) => reportMapPoint(p)!.latitude)
+                                        .reduce((a, b) => a + b) /
+                                    group.length;
+                                final lon =
+                                    group
+                                        .map(
+                                          (p) => reportMapPoint(p)!.longitude,
+                                        )
+                                        .reduce((a, b) => a + b) /
+                                    group.length;
+                                return Marker(
+                                  point: LatLng(lat, lon),
+                                  width: 54,
+                                  height: 54,
+                                  child: Material(
+                                    color: green,
+                                    shape: const CircleBorder(),
+                                    elevation: 4,
+                                    child: InkWell(
+                                      customBorder: const CircleBorder(),
+                                      onTap: () => mapController.move(
+                                        LatLng(lat, lon),
+                                        mapController.camera.zoom + 2,
+                                      ),
+                                      child: Center(
+                                        child: Text(
+                                          '${group.length}',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 16,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }),
+                          ],
+                        ),
+                      ],
                     ),
-                  if (snapshot.connectionState == ConnectionState.done &&
-                      !snapshot.hasError &&
-                      items.isEmpty)
-                    Center(
+                    Positioned(
+                      left: 10,
+                      top: 10,
                       child: Container(
-                        margin: const EdgeInsets.all(24),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 14,
+                          horizontal: 11,
+                          vertical: 8,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: .96),
-                          borderRadius: BorderRadius.circular(14),
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
                           boxShadow: const [
-                            BoxShadow(color: Color(0x18000000), blurRadius: 12),
+                            BoxShadow(color: Color(0x22000000), blurRadius: 8),
                           ],
                         ),
                         child: Text(
-                          all.isEmpty
-                              ? 'No reports with valid map locations yet.'
-                              : 'No reports match these filters.',
-                          textAlign: TextAlign.center,
+                          '${showReports ? items.length : 0} visible / ${all.length} reports',
                           style: const TextStyle(
                             color: ink,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12,
                           ),
                         ),
                       ),
                     ),
-                  if (snapshot.hasError)
-                    Center(
-                      child: Container(
-                        padding: const EdgeInsets.all(16),
-                        color: Colors.white,
-                        child: const Text(
-                          'Could not load map reports. Use refresh to retry.',
-                        ),
-                      ),
-                    ),
-                  Positioned(
-                    left: 10,
-                    bottom: 8,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
+                    Positioned(
+                      right: 10,
+                      bottom: 26,
+                      child: Column(
                         children: [
-                          Icon(
-                            Icons.person_pin_circle,
-                            color: Colors.blue,
-                            size: 17,
-                          ),
-                          SizedBox(width: 4),
-                          Text('You', style: TextStyle(fontSize: 10)),
-                          SizedBox(width: 10),
-                          Icon(Icons.location_on, color: green, size: 17),
-                          SizedBox(width: 4),
-                          Text('Reports', style: TextStyle(fontSize: 10)),
-                          SizedBox(width: 8),
-                          Text(
-                            '© OpenStreetMap',
-                            style: TextStyle(
-                              fontSize: 9,
-                              color: Color(0xFF667085),
+                          FloatingActionButton.small(
+                            heroTag: 'mapops_zoom_in',
+                            onPressed: () => mapController.move(
+                              mapController.camera.center,
+                              mapController.camera.zoom + 1,
                             ),
+                            child: const Icon(Icons.add),
+                          ),
+                          const SizedBox(height: 6),
+                          FloatingActionButton.small(
+                            heroTag: 'mapops_zoom_out',
+                            onPressed: () => mapController.move(
+                              mapController.camera.center,
+                              mapController.camera.zoom - 1,
+                            ),
+                            child: const Icon(Icons.remove),
+                          ),
+                          const SizedBox(height: 6),
+                          FloatingActionButton.small(
+                            heroTag: 'mapops_recenter',
+                            onPressed: me == null
+                                ? _locate
+                                : () => mapController.move(me!, 14),
+                            child: const Icon(Icons.gps_fixed),
                           ),
                         ],
                       ),
                     ),
-                  ),
-                ],
-              );
-            },
+                    if (snapshot.connectionState == ConnectionState.waiting)
+                      const Center(
+                        child: CircularProgressIndicator(color: green),
+                      ),
+                    if (snapshot.connectionState == ConnectionState.done &&
+                        !snapshot.hasError &&
+                        items.isEmpty)
+                      Center(
+                        child: Container(
+                          margin: const EdgeInsets.all(24),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 14,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: .96),
+                            borderRadius: BorderRadius.circular(14),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x18000000),
+                                blurRadius: 12,
+                              ),
+                            ],
+                          ),
+                          child: Text(
+                            all.isEmpty
+                                ? 'No reports with valid map locations yet.'
+                                : 'No reports match these filters.',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: ink,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (snapshot.hasError)
+                      Center(
+                        child: Container(
+                          padding: const EdgeInsets.all(16),
+                          color: Colors.white,
+                          child: const Text(
+                            'Could not load map reports. Use refresh to retry.',
+                          ),
+                        ),
+                      ),
+                    Positioned(
+                      left: 10,
+                      bottom: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.person_pin_circle,
+                              color: Colors.blue,
+                              size: 17,
+                            ),
+                            SizedBox(width: 4),
+                            Text('You', style: TextStyle(fontSize: 10)),
+                            SizedBox(width: 10),
+                            Icon(Icons.location_on, color: green, size: 17),
+                            SizedBox(width: 4),
+                            Text('Reports', style: TextStyle(fontSize: 10)),
+                            SizedBox(width: 8),
+                            Text(
+                              '© OpenStreetMap',
+                              style: TextStyle(
+                                fontSize: 9,
+                                color: Color(0xFF667085),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     ),
   );
 }
@@ -2124,10 +3673,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
       await _refreshLatestMessages();
       return;
     }
-    final action = await _actionQueue.find(
-      scope: scope,
-      kind: 'text-message',
-    );
+    final action = await _actionQueue.find(scope: scope, kind: 'text-message');
     if (!mounted || action == null || action['payload'] is! Map) return;
     final payload = Map<String, dynamic>.from(action['payload'] as Map);
     final requestId = action['requestId']?.toString();
@@ -2362,17 +3908,262 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
   );
 }
 
+class PeopleSearchScreen extends StatefulWidget {
+  const PeopleSearchScreen({super.key});
+
+  @override
+  State<PeopleSearchScreen> createState() => _PeopleSearchScreenState();
+}
+
+class _PeopleSearchScreenState extends State<PeopleSearchScreen> {
+  ImageProvider? _searchAvatar(dynamic path) {
+    if (path is! String || path.trim().isEmpty) return null;
+    final uri = path.startsWith('http')
+        ? path
+        : '${api.apiBaseUrl}${path.startsWith('/') ? path : '/$path'}';
+    return NetworkImage(uri);
+  }
+
+  final controller = TextEditingController();
+  Future<List<dynamic>> results = Future.value(const []);
+  bool searched = false;
+  bool busy = false;
+  final List<String> recentSearches = [];
+
+  Future<void> search() async {
+    final q = controller.text.trim();
+    if (q.length < 2) return;
+    setState(() {
+      recentSearches.remove(q);
+      recentSearches.insert(0, q);
+      if (recentSearches.length > 8) recentSearches.removeLast();
+      searched = true;
+      results = api
+          .get(
+            '/users/search?q=${Uri.encodeQueryComponent(q)}&limit=50&offset=0',
+          )
+          .then((v) => v is List ? v : <dynamic>[]);
+    });
+  }
+
+  Future<void> requestMessage(Map<String, dynamic> user) async {
+    setState(() => busy = true);
+    try {
+      await api.startConversation(user['id'].toString());
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Message request sent to ${user['displayName'] ?? user['username'] ?? 'neighbour'}.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      leading: IconButton(
+        icon: const Icon(Icons.arrow_back_rounded),
+        onPressed: () => Navigator.pop(context),
+      ),
+      titleSpacing: 0,
+      title: Padding(
+        padding: const EdgeInsets.only(right: 14),
+        child: Container(
+          height: 50,
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: const Color(0xFFDCE7E1)),
+          ),
+          child: TextField(
+            controller: controller,
+            autofocus: true,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) => search(),
+            decoration: InputDecoration(
+              hintText: 'Search people, usernames...',
+              border: InputBorder.none,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 14,
+              ),
+              hintStyle: const TextStyle(
+                color: Color(0xFF87918D),
+                fontSize: 15,
+              ),
+              suffixIcon: IconButton(
+                tooltip: 'Search',
+                onPressed: search,
+                icon: const Icon(Icons.search_rounded, color: green),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+    body: !searched
+        ? ListView(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 24),
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Recent',
+                      style: TextStyle(
+                        color: ink,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  if (recentSearches.isNotEmpty)
+                    TextButton(
+                      onPressed: () => setState(recentSearches.clear),
+                      child: const Text('Clear all'),
+                    ),
+                ],
+              ),
+              if (recentSearches.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 70),
+                  child: MessageState(
+                    icon: Icons.search_rounded,
+                    title: 'Discover your community',
+                    message: 'Search by a person’s name or username to find their public profile.',
+                  ),
+                )
+              else
+                ...recentSearches.map(
+                  (q) => ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const CircleAvatar(
+                      backgroundColor: Color(0xFFE8F5EF),
+                      child: Icon(Icons.history, color: green),
+                    ),
+                    title: Text(
+                      q,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: ink,
+                      ),
+                    ),
+                    onTap: () {
+                      controller.text = q;
+                      search();
+                    },
+                    trailing: IconButton(
+                      tooltip: 'Remove recent search',
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        color: Color(0xFF87918D),
+                      ),
+                      onPressed: () => setState(() => recentSearches.remove(q)),
+                    ),
+                  ),
+                ),
+            ],
+          )
+        : FutureBuilder<List<dynamic>>(
+            future: results,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting)
+                return const Center(
+                  child: CircularProgressIndicator(color: green),
+                );
+              if (snapshot.hasError)
+                return Center(
+                  child: Text('Search unavailable: ${snapshot.error}'),
+                );
+              final rows = snapshot.data ?? const [];
+              if (rows.isEmpty)
+                return const MessageState(
+                  icon: Icons.search_off_rounded,
+                  title: 'No people found',
+                  message: 'Try another name or username.',
+                );
+              return ListView.separated(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                itemCount: rows.length,
+                separatorBuilder: (_, _) =>
+                    const Divider(height: 1, indent: 70),
+                itemBuilder: (context, index) {
+                  final user = rows[index] is Map
+                      ? Map<String, dynamic>.from(rows[index] as Map)
+                      : <String, dynamic>{};
+                  return ListTile(
+                    onTap: user['id'] is String
+                        ? () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => PublicProfileScreen(
+                                userId: user['id'] as String,
+                              ),
+                            ),
+                          )
+                        : null,
+                    leading: CircleAvatar(
+                      backgroundColor: const Color(0xFFDDF2E7),
+                      backgroundImage: _searchAvatar(user['avatarPath']),
+                      child: _searchAvatar(user['avatarPath']) == null
+                          ? const Icon(Icons.person, color: green)
+                          : null,
+                    ),
+                    title: Text(
+                      (user['displayName'] ?? 'Neighbour').toString(),
+                      style: const TextStyle(
+                        color: ink,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    subtitle: Text('@${user['username'] ?? 'unknown'}'),
+                    trailing: FilledButton.tonal(
+                      onPressed: busy ? null : () => requestMessage(user),
+                      child: const Text('Message'),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+  );
+}
+
 class InboxScreen extends StatefulWidget {
-  const InboxScreen({super.key, required this.onNotificationsChanged});
+  const InboxScreen({
+    super.key,
+    required this.onNotificationsChanged,
+    this.initialTab = 0,
+  });
   final VoidCallback onNotificationsChanged;
+  final int initialTab;
   @override
   State<InboxScreen> createState() => _InboxScreenState();
 }
 
 class _InboxScreenState extends State<InboxScreen>
     with SingleTickerProviderStateMixin {
-  late final TabController tabs = TabController(length: 2, vsync: this);
+  late final TabController tabs = TabController(
+    length: 3,
+    vsync: this,
+    initialIndex: widget.initialTab.clamp(0, 2).toInt(),
+  );
   late Future<dynamic> conversations;
+  late Future<dynamic> requests;
   late Future<dynamic> notifications;
   StreamSubscription<Map<String, dynamic>>? _realtimeSub;
   @override
@@ -2386,13 +4177,96 @@ class _InboxScreenState extends State<InboxScreen>
           event['type'] != 'message_read') {
         realtime.acknowledge(messageId);
       }
-      if (mounted) setState(refresh);
+      final type = event['type']?.toString() ?? '';
+      final isInboxEvent =
+          type == 'notification' ||
+          type == 'message' ||
+          type == 'message_created' ||
+          type == 'message_request' ||
+          type == 'conversation_updated' ||
+          type == 'message_read';
+      if (isInboxEvent && mounted) setState(refresh);
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant InboxScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialTab != widget.initialTab &&
+        tabs.index != widget.initialTab.clamp(0, 2).toInt()) {
+      tabs.animateTo(widget.initialTab.clamp(0, 2).toInt());
+      setState(refresh);
+    }
+  }
+
+  String _notificationTitle(Map<String, dynamic> notification) {
+    final explicit = notification['title']?.toString().trim();
+    if (explicit != null && explicit.isNotEmpty) return explicit;
+    const labels = {
+      'kyc_review': 'Identity verification',
+      'kyc_appeal_review': 'KYC appeal reviewed',
+      'message_request': 'New message request',
+      'dm': 'New message',
+      'follow': 'New follower',
+      'comment': 'New comment',
+      'reply': 'New reply',
+      'mention': 'You were mentioned',
+    };
+    final type = notification['type']?.toString() ?? '';
+    if (type == 'kyc_review') {
+      final data = notification['data'];
+      if (data is Map && data['status'] == 'verified') {
+        return 'Identity verification approved';
+      }
+      if (data is Map && data['status'] == 'rejected') {
+        return 'Identity verification needs attention';
+      }
+    }
+    return labels[type] ??
+        type
+            .replaceAll('_', ' ')
+            .split(' ')
+            .map((word) {
+              if (word.isEmpty) return word;
+              return '${word[0].toUpperCase()}${word.substring(1)}';
+            })
+            .join(' ');
   }
 
   void refresh() {
     conversations = api.get('/chat/conversations');
+    requests = api.get('/chat/requests');
     notifications = _loadNotifications();
+  }
+
+  Future<void> _decideRequest(Map<String, dynamic> request, bool accept) async {
+    final id = request['id']?.toString();
+    final peer = request['otherUser'];
+    if (id == null || peer is! Map) return;
+    try {
+      await api.post(
+        '/chat/requests/$id/${accept ? 'accept' : 'reject'}',
+        const {},
+      );
+      if (!mounted) return;
+      setState(refresh);
+      if (accept && peer['id'] is String) {
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => ChatConversationScreen(
+              conversationId: id,
+              peerId: peer['id'] as String,
+              peerName: (peer['displayName'] ?? peer['username'] ?? 'Neighbour')
+                  .toString(),
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+    }
   }
 
   Future<dynamic> _loadNotifications() async {
@@ -2451,9 +4325,11 @@ class _InboxScreenState extends State<InboxScreen>
                 icon: const Icon(Icons.done_all_rounded, color: green),
               ),
               IconButton(
-                tooltip: 'Refresh inbox',
-                onPressed: () => setState(refresh),
-                icon: const Icon(Icons.refresh_rounded, color: ink),
+                tooltip: 'Find people to message',
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const PeopleSearchScreen()),
+                ),
+                icon: const Icon(Icons.search_rounded, color: ink),
               ),
             ],
           ),
@@ -2463,6 +4339,7 @@ class _InboxScreenState extends State<InboxScreen>
           labelColor: green,
           tabs: const [
             Tab(text: 'Messages'),
+            Tab(text: 'Requests'),
             Tab(text: 'Notifications'),
           ],
         ),
@@ -2526,6 +4403,93 @@ class _InboxScreenState extends State<InboxScreen>
                 },
               ),
               FutureBuilder<dynamic>(
+                future: requests,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const Center(
+                      child: CircularProgressIndicator(color: green),
+                    );
+                  }
+                  if (snapshot.hasError) {
+                    return Center(
+                      child: Text('Requests unavailable: ${snapshot.error}'),
+                    );
+                  }
+                  final rows = snapshot.data is List
+                      ? snapshot.data as List
+                      : const [];
+                  if (rows.isEmpty) {
+                    return const MessageState(
+                      icon: Icons.mark_chat_unread_outlined,
+                      title: 'No message requests',
+                      message: 'Requests from people you have not connected with will show here.',
+                    );
+                  }
+                  return ListView.separated(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: rows.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (context, index) {
+                      final row = rows[index] is Map
+                          ? Map<String, dynamic>.from(rows[index] as Map)
+                          : <String, dynamic>{};
+                      final peer = row['otherUser'] is Map
+                          ? Map<String, dynamic>.from(row['otherUser'] as Map)
+                          : <String, dynamic>{};
+                      return Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                leading: const CircleAvatar(
+                                  backgroundColor: Color(0xFFDDF2E7),
+                                  child: Icon(Icons.person, color: green),
+                                ),
+                                title: Text(
+                                  (peer['displayName'] ??
+                                          peer['username'] ??
+                                          'Neighbour')
+                                      .toString(),
+                                  style: const TextStyle(
+                                    color: ink,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  '@${peer['username'] ?? 'neighbour'} wants to message you',
+                                ),
+                              ),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton(
+                                      onPressed: () =>
+                                          _decideRequest(row, false),
+                                      child: const Text('Delete'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: FilledButton(
+                                      onPressed: () =>
+                                          _decideRequest(row, true),
+                                      child: const Text('Accept'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+              FutureBuilder<dynamic>(
                 future: notifications,
                 builder: (context, s) {
                   if (s.connectionState == ConnectionState.waiting)
@@ -2554,9 +4518,7 @@ class _InboxScreenState extends State<InboxScreen>
                           Icons.notifications_active_outlined,
                           color: green,
                         ),
-                        title: Text(
-                          (n['title'] ?? n['type'] ?? 'Activity').toString(),
-                        ),
+                        title: Text(_notificationTitle(n)),
                         subtitle: Text(
                           (n['body'] ?? n['message'] ?? 'New activity')
                               .toString(),
@@ -2765,9 +4727,59 @@ class _ReportsMapState extends State<ReportsMap> {
   );
 }
 
-class IssueCard extends StatelessWidget {
-  const IssueCard({super.key, required this.post});
+class IssueCard extends StatefulWidget {
+  const IssueCard({
+    super.key,
+    required this.post,
+    this.onOpen,
+    this.onDelete,
+    this.showOptions = true,
+  });
   final Map<String, dynamic> post;
+  final VoidCallback? onOpen;
+  final VoidCallback? onDelete;
+  final bool showOptions;
+
+  @override
+  State<IssueCard> createState() => _IssueCardState();
+}
+
+class _IssueCardState extends State<IssueCard> {
+  Map<String, dynamic> get post => widget.post;
+  late int _supportCount;
+  bool _supportPending = false;
+  bool _hasSupported = false;
+  bool _showPostOptions = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final counts = post['_count'];
+    _supportCount = counts is Map ? (counts['votes'] as num?)?.toInt() ?? 0 : 0;
+    _hasSupported = post['myVote'] == 1;
+  }
+
+  @override
+  void didUpdateWidget(covariant IssueCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.post, widget.post)) {
+      final counts = post['_count'];
+      _supportCount = counts is Map
+          ? (counts['votes'] as num?)?.toInt() ?? _supportCount
+          : _supportCount;
+      _hasSupported = post['myVote'] == 1;
+    }
+  }
+
+  void _openDetails() {
+    if (widget.onOpen != null) {
+      widget.onOpen!();
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => ReportDetailScreen(initialPost: post)),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2787,197 +4799,680 @@ class IssueCard extends StatelessWidget {
         : 'Community member';
     final counts = post['_count'];
     final comments = counts is Map ? (counts['comments'] ?? 0).toString() : '0';
+    final supports = _supportCount.toString();
     final created = DateTime.tryParse((post['createdAt'] ?? '').toString());
 
-    return Card(
-      margin: const EdgeInsets.fromLTRB(4, 6, 4, 10),
-      color: Colors.white,
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: const BorderSide(color: Color(0xFFE7ECE8)),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (imagePath.isNotEmpty)
-            Image.network(
-              ApiService.baseUrl +
-                  (imagePath.startsWith('/') ? imagePath : '/$imagePath'),
-              height: 190,
-              width: double.infinity,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) =>
-                  const SizedBox(height: 8),
-            ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 15, 16, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+    final avatarPath = user is Map ? (user['avatarPath'] ?? '').toString() : '';
+    final avatarUrl = avatarPath.isEmpty
+        ? null
+        : (avatarPath.startsWith('http')
+              ? avatarPath
+              : api.apiBaseUrl +
+                    (avatarPath.startsWith('/') ? avatarPath : '/$avatarPath'));
+    return Listener(
+      onPointerMove: (event) {
+        if (_showPostOptions && event.delta.dy.abs() > 4) {
+          setState(() => _showPostOptions = false);
+        }
+      },
+      child: GestureDetector(
+        onTap: () {
+          if (_showPostOptions) {
+            setState(() => _showPostOptions = false);
+            return;
+          }
+          _openDetails();
+        },
+        child: Card(
+          margin: const EdgeInsets.fromLTRB(0, 7, 0, 13),
+          color: Colors.white,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: Color(0xFFE7ECE8)),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 13,
+                  vertical: 11,
+                ),
+                child: Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE6F4EC),
-                        borderRadius: BorderRadius.circular(30),
-                      ),
-                      child: Text(
-                        category,
-                        style: const TextStyle(
-                          color: green,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                        ),
+                    CircleAvatar(
+                      radius: 17,
+                      backgroundColor: const Color(0xFFDDF2E7),
+                      backgroundImage: avatarUrl == null
+                          ? null
+                          : NetworkImage(avatarUrl),
+                      child: avatarUrl == null
+                          ? const Icon(Icons.person, size: 19, color: green)
+                          : null,
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            author,
+                            style: const TextStyle(
+                              color: ink,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            location.isEmpty
+                                ? 'FixMyIndia community'
+                                : location,
+                            style: const TextStyle(
+                              color: Color(0xFF667085),
+                              fontSize: 10,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const Spacer(),
-                    if (created != null)
-                      Text(
-                        DateFormat('d MMM').format(created),
-                        style: const TextStyle(
-                          color: Color(0xFF98A2B3),
-                          fontSize: 11,
+                    if (widget.showOptions)
+                      PopupMenuButton<String>(
+                        tooltip: 'Post options',
+                        icon: const Icon(Icons.more_horiz, color: ink),
+                        position: PopupMenuPosition.over,
+                        offset: const Offset(0, 42),
+                        color: Colors.white,
+                        elevation: 12,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          side: const BorderSide(color: Color(0xFFE7ECE8)),
                         ),
+                        onSelected: (value) {
+                          if (value == 'view') _openDetails();
+                          if (value == 'delete') widget.onDelete?.call();
+                        },
+                        itemBuilder: (context) => [
+                          const PopupMenuItem<String>(
+                            value: 'view',
+                            child: Row(
+                              children: [
+                                Icon(Icons.open_in_new, size: 19, color: green),
+                                SizedBox(width: 12),
+                                Text('View report'),
+                              ],
+                            ),
+                          ),
+                          if (widget.onDelete != null)
+                            const PopupMenuItem<String>(
+                              value: 'delete',
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.delete_outline,
+                                    size: 19,
+                                    color: Color(0xFFCF4545),
+                                  ),
+                                  SizedBox(width: 12),
+                                  Text(
+                                    'Delete post',
+                                    style: TextStyle(color: Color(0xFFCF4545)),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
                       ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  description,
-                  style: const TextStyle(
-                    color: ink,
-                    fontSize: 15,
-                    height: 1.45,
-                    fontWeight: FontWeight.w600,
+              ),
+              if (imagePath.isNotEmpty)
+                Image.network(
+                  imagePath.startsWith('http://') ||
+                          imagePath.startsWith('https://')
+                      ? imagePath
+                      : api.apiBaseUrl +
+                            (imagePath.startsWith('/')
+                                ? imagePath
+                                : '/$imagePath'),
+                  height: 300,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  filterQuality: FilterQuality.medium,
+                  loadingBuilder: (context, child, progress) => progress == null
+                      ? child
+                      : Container(
+                          height: 300,
+                          color: const Color(0xFFEAF2ED),
+                          alignment: Alignment.center,
+                          child: const CircularProgressIndicator(color: green),
+                        ),
+                  errorBuilder: (context, error, stackTrace) => Container(
+                    height: 220,
+                    width: double.infinity,
+                    color: const Color(0xFFEAF2ED),
+                    alignment: Alignment.center,
+                    child: const Text(
+                      'Report media unavailable',
+                      style: TextStyle(color: Color(0xFF667085), fontSize: 12),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 13),
-                Row(
+              Padding(
+                padding: const EdgeInsets.fromLTRB(13, 10, 13, 13),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
-                      Icons.person_outline,
-                      size: 15,
-                      color: Color(0xFF98A2B3),
-                    ),
-                    const SizedBox(width: 5),
-                    Expanded(
-                      child: InkWell(
-                        onTap: user is Map && user['id'] is String
-                            ? () => Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => PublicProfileScreen(
-                                    userId: user['id'] as String,
+                    Row(
+                      children: [
+                        _IssueAction(
+                          icon: _hasSupported
+                              ? Icons.favorite
+                              : Icons.favorite_border,
+                          label: supports,
+                          onTap:
+                              post['id'] is! String ||
+                                  _supportPending ||
+                                  _hasSupported
+                              ? null
+                              : () async {
+                                  setState(() => _supportPending = true);
+                                  try {
+                                    final response = await api.post(
+                                      '/votes/${post['id']}',
+                                      {'vote': 1},
+                                    );
+                                    if (!context.mounted) return;
+                                    setState(() {
+                                      _supportCount =
+                                          response is Map &&
+                                              response['voteCount'] is num
+                                          ? (response['voteCount'] as num)
+                                                .toInt()
+                                          : _supportCount + 1;
+                                      _hasSupported = true;
+                                      _supportPending = false;
+                                    });
+                                  } catch (e) {
+                                    if (context.mounted) {
+                                      setState(() => _supportPending = false);
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        SnackBar(content: Text(e.toString())),
+                                      );
+                                    }
+                                  }
+                                },
+                        ),
+                        const SizedBox(width: 7),
+                        _IssueAction(
+                          icon: Icons.mode_comment_outlined,
+                          label: comments,
+                          onTap: post['id'] is! String
+                              ? null
+                              : () => showModalBottomSheet<void>(
+                                  context: context,
+                                  isScrollControlled: true,
+                                  builder: (_) => CommentsSheet(
+                                    postId: post['id'] as String,
                                   ),
                                 ),
-                              )
-                            : null,
-                        child: Text(
-                          author,
-                          style: const TextStyle(
-                            color: Color(0xFF667085),
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
                         ),
+                        const Spacer(),
+                        if (created != null)
+                          Text(
+                            DateFormat('d MMM').format(created),
+                            style: const TextStyle(
+                              color: Color(0xFF98A2B3),
+                              fontSize: 11,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 9),
+                    Text(
+                      description,
+                      style: const TextStyle(
+                        color: ink,
+                        fontSize: 14,
+                        height: 1.4,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                    if (location.isNotEmpty) ...[
-                      const Icon(
-                        Icons.place_outlined,
-                        size: 14,
-                        color: Color(0xFF98A2B3),
-                      ),
-                      const SizedBox(width: 3),
-                      Flexible(
-                        child: Text(
-                          location,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xFF667085),
-                            fontSize: 11,
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 5,
                           ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE6F4EC),
+                            borderRadius: BorderRadius.circular(30),
+                          ),
+                          child: Text(
+                            category,
+                            style: const TextStyle(
+                              color: green,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        const Spacer(),
+                        _IssueAction(
+                          icon: Icons.account_balance_outlined,
+                          label: 'Govt. status',
+                          onTap: post['id'] is! String
+                              ? null
+                              : () => Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        GovernmentCaseScreen(post: post),
+                                  ),
+                                ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _IssueAction extends StatelessWidget {
+  const _IssueAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: onTap == null ? const Color(0xFFF4F6F4) : const Color(0xFFEAF5EF),
+    borderRadius: BorderRadius.circular(13),
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(13),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 17, color: onTap == null ? Colors.grey : green),
+            const SizedBox(width: 7),
+            Text(
+              label,
+              style: TextStyle(
+                color: onTap == null ? Colors.grey : green,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class IssueCameraScreen extends StatefulWidget {
+  const IssueCameraScreen({
+    super.key,
+    required this.latitude,
+    required this.longitude,
+    required this.address,
+  });
+
+  final double latitude;
+  final double longitude;
+  final String address;
+
+  @override
+  State<IssueCameraScreen> createState() => _IssueCameraScreenState();
+}
+
+class _IssueCameraScreenState extends State<IssueCameraScreen>
+    with WidgetsBindingObserver {
+  CameraController? controller;
+  List<CameraDescription> cameras = const [];
+  CameraDescription? selectedCamera;
+  bool loading = true;
+  bool flashOn = false;
+  int _cameraGeneration = 0;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _loadCameras();
+  }
+
+  Future<void> _loadCameras() async {
+    try {
+      cameras = await availableCameras();
+      final rear = cameras.where(
+        (c) => c.lensDirection == CameraLensDirection.back,
+      );
+      selectedCamera = rear.isNotEmpty
+          ? rear.first
+          : (cameras.isNotEmpty ? cameras.first : null);
+      if (selectedCamera == null)
+        throw const ApiException('No camera is available on this device.');
+      await _initialize(selectedCamera!);
+    } catch (e) {
+      if (mounted)
+        setState(() {
+          error = e.toString();
+          loading = false;
+        });
+    }
+  }
+
+  Future<void> _initialize(CameraDescription description) async {
+    final generation = ++_cameraGeneration;
+    final old = controller;
+    controller = null;
+    if (mounted) setState(() => loading = true);
+    await old?.dispose();
+    if (!mounted || generation != _cameraGeneration) return;
+    final next = CameraController(
+      description,
+      ResolutionPreset.high,
+      enableAudio: false,
+      imageFormatGroup: ImageFormatGroup.jpeg,
+    );
+    controller = next;
+    selectedCamera = description;
+    try {
+      await next.initialize();
+      if (!mounted || generation != _cameraGeneration) {
+        if (identical(controller, next)) controller = null;
+        await next.dispose();
+        return;
+      }
+      await next.setFlashMode(flashOn ? FlashMode.torch : FlashMode.off);
+      if (!mounted || generation != _cameraGeneration) {
+        if (identical(controller, next)) controller = null;
+        await next.dispose();
+        return;
+      }
+      setState(() {
+        loading = false;
+        error = null;
+      });
+    } catch (_) {
+      if (identical(controller, next)) controller = null;
+      await next.dispose();
+      rethrow;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final current = controller;
+    if (current == null) return;
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      controller = null;
+      unawaited(current.dispose());
+      if (mounted) setState(() => loading = true);
+    } else if (state == AppLifecycleState.resumed && selectedCamera != null) {
+      unawaited(_initialize(selectedCamera!));
+    }
+  }
+
+  Future<void> _toggleFlash() async {
+    final current = controller;
+    if (current == null || !current.value.isInitialized) return;
+    final next = !flashOn;
+    try {
+      await current.setFlashMode(next ? FlashMode.torch : FlashMode.off);
+      if (mounted) setState(() => flashOn = next);
+    } catch (_) {}
+  }
+
+  Future<void> _flip() async {
+    if (cameras.length < 2) return;
+    final next = cameras.firstWhere(
+      (c) => c.name != selectedCamera?.name,
+      orElse: () => cameras.first,
+    );
+    setState(() => loading = true);
+    try {
+      await _initialize(next);
+    } catch (e) {
+      if (mounted)
+        setState(() {
+          error = e.toString();
+          loading = false;
+        });
+    }
+  }
+
+  Future<void> _capture() async {
+    final current = controller;
+    if (current == null ||
+        !current.value.isInitialized ||
+        current.value.isTakingPicture)
+      return;
+    try {
+      final photo = await current.takePicture();
+      if (mounted) Navigator.of(context).pop(File(photo.path));
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Could not take photo: $e')));
+    }
+  }
+
+  @override
+  void dispose() {
+    _cameraGeneration++;
+    WidgetsBinding.instance.removeObserver(this);
+    final current = controller;
+    controller = null;
+    unawaited(current?.dispose());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = controller;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (current != null && current.value.isInitialized)
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final screenWidth = constraints.maxWidth;
+                final screenHeight = constraints.maxHeight;
+                final landscape =
+                    MediaQuery.orientationOf(context) == Orientation.landscape;
+                final previewRatio = landscape
+                    ? current.value.aspectRatio
+                    : 1 / current.value.aspectRatio;
+                final coverWidth = screenWidth > screenHeight * previewRatio
+                    ? screenWidth
+                    : screenHeight * previewRatio;
+                final coverHeight = coverWidth / previewRatio;
+                return ClipRect(
+                  child: SizedBox.expand(
+                    child: FittedBox(
+                      fit: BoxFit.cover,
+                      child: SizedBox(
+                        width: coverWidth,
+                        height: coverHeight,
+                        child: CameraPreview(current),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            )
+          else if (loading)
+            const Center(child: CircularProgressIndicator(color: Colors.white))
+          else
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.all(28),
+                child: Text(
+                  error ?? 'Camera unavailable',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white),
+                ),
+              ),
+            ),
+          if (current != null && current.value.isInitialized)
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 128,
+              child: IgnorePointer(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.72),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.white38),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'FIXMYINDIA • GPS PHOTO',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 12,
+                          letterSpacing: 0.8,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        widget.address,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                        ),
+                      ),
+                      Text(
+                        '${widget.latitude.toStringAsFixed(5)}, ${widget.longitude.toStringAsFixed(5)}  •  ${DateFormat('dd MMM yyyy, HH:mm').format(DateTime.now())}',
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 10,
                         ),
                       ),
                     ],
-                    const SizedBox(width: 10),
-                    const Icon(
-                      Icons.mode_comment_outlined,
-                      size: 14,
-                      color: Color(0xFF98A2B3),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      comments,
-                      style: const TextStyle(
-                        color: Color(0xFF667085),
-                        fontSize: 11,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    TextButton.icon(
-                      onPressed: post['id'] is! String
-                          ? null
-                          : () async {
-                              try {
-                                await api.post('/votes/${post['id']}', {
-                                  'vote': 1,
-                                });
-                                if (context.mounted)
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text('You supported this issue'),
-                                    ),
-                                  );
-                              } catch (e) {
-                                if (context.mounted)
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text(e.toString())),
-                                  );
-                              }
-                            },
-                      icon: const Icon(Icons.thumb_up_alt_outlined, size: 17),
-                      label: const Text('Support'),
-                    ),
-                    const SizedBox(width: 8),
-                    TextButton.icon(
-                      onPressed: post['id'] is! String
-                          ? null
-                          : () => showModalBottomSheet<void>(
-                              context: context,
-                              isScrollControlled: true,
-                              builder: (_) =>
-                                  CommentsSheet(postId: post['id'] as String),
-                            ),
-                      icon: const Icon(Icons.mode_comment_outlined, size: 17),
-                      label: Text('Comment · $comments'),
-                    ),
-                    const SizedBox(width: 2),
-                    TextButton.icon(
-                      onPressed: post['id'] is! String
-                          ? null
-                          : () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) =>
-                                    GovernmentCaseScreen(post: post),
+              ),
+            ),
+          SafeArea(
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      IconButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: Colors.white,
+                          size: 30,
+                        ),
+                      ),
+                      const Text(
+                        'ISSUE PHOTO',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 1.8,
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: _toggleFlash,
+                        icon: Icon(
+                          flashOn
+                              ? Icons.flash_on_rounded
+                              : Icons.flash_off_rounded,
+                          color: Colors.white,
+                          size: 26,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Spacer(),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(26, 10, 26, 30),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const SizedBox(width: 48),
+                      GestureDetector(
+                        onTap: loading || error != null ? null : _capture,
+                        child: Container(
+                          width: 76,
+                          height: 76,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 5),
+                            boxShadow: const [
+                              BoxShadow(color: Colors.black38, blurRadius: 8),
+                            ],
+                          ),
+                          child: Center(
+                            child: Container(
+                              width: 58,
+                              height: 58,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: loading || error != null
+                                    ? Colors.grey
+                                    : Colors.white,
+                                border: Border.all(color: green, width: 3),
                               ),
                             ),
-                      icon: const Icon(
-                        Icons.account_balance_outlined,
-                        size: 17,
+                          ),
+                        ),
                       ),
-                      label: const Text('Govt. status'),
-                    ),
-                  ],
+                      IconButton(
+                        onPressed: _flip,
+                        icon: const Icon(
+                          Icons.cameraswitch_rounded,
+                          color: Colors.white,
+                          size: 30,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -2995,7 +5490,8 @@ class CommentsSheet extends StatefulWidget {
   State<CommentsSheet> createState() => _CommentsSheetState();
 }
 
-class _CommentsSheetState extends State<CommentsSheet> {
+class _CommentsSheetState extends State<CommentsSheet>
+    with RealtimeRefreshMixin<CommentsSheet> {
   final text = TextEditingController();
   late Future<dynamic> comments;
   bool sending = false;
@@ -3004,6 +5500,7 @@ class _CommentsSheetState extends State<CommentsSheet> {
   static const Uuid _commentUuid = Uuid();
   final DurableActionQueue _actionQueue = DurableActionQueue();
   String? _commentOwnerId;
+  String? _replyToCommentId;
   late Future<void> _identityReady;
 
   @override
@@ -3011,6 +5508,18 @@ class _CommentsSheetState extends State<CommentsSheet> {
     super.initState();
     comments = _loadComments();
     _identityReady = _restorePendingComment();
+    startRealtimeRefresh();
+  }
+
+  @override
+  bool shouldRefreshForRealtimeEvent(Map<String, dynamic> event) =>
+      event['type'] == 'domain_invalidation' &&
+      event['domain'] == 'post' &&
+      event['action'] == 'vote_changed';
+
+  @override
+  void onRealtimeRefresh() {
+    setState(() => comments = _loadComments());
   }
 
   @override
@@ -3051,10 +5560,7 @@ class _CommentsSheetState extends State<CommentsSheet> {
       if (mounted) setState(() => comments = _loadComments());
       return;
     }
-    final action = await _actionQueue.find(
-      scope: scope,
-      kind: 'comment',
-    );
+    final action = await _actionQueue.find(scope: scope, kind: 'comment');
     if (!mounted || action == null || action['payload'] is! Map) return;
     final payload = Map<String, dynamic>.from(action['payload'] as Map);
     final requestId = action['requestId']?.toString();
@@ -3088,7 +5594,7 @@ class _CommentsSheetState extends State<CommentsSheet> {
         requestId: _pendingRequestId!,
         scope: 'comment:$_commentOwnerId:${widget.postId}',
         kind: 'comment',
-        payload: {'text': value},
+        payload: {'text': value, 'parentId': _replyToCommentId},
       );
     }
     setState(() => sending = true);
@@ -3096,11 +5602,13 @@ class _CommentsSheetState extends State<CommentsSheet> {
       await api.post('/comments/${widget.postId}', {
         'text': value,
         'clientRequestId': _pendingRequestId,
+        if (_replyToCommentId != null) 'parentId': _replyToCommentId,
       });
       await _actionQueue.remove(_pendingRequestId!);
       _pendingRequestId = null;
       _pendingRequestText = null;
       text.clear();
+      _replyToCommentId = null;
       setState(() => comments = _loadComments());
     } catch (e) {
       if (mounted)
@@ -3112,81 +5620,263 @@ class _CommentsSheetState extends State<CommentsSheet> {
   }
 
   @override
-  Widget build(BuildContext context) => SafeArea(
-    child: SizedBox(
-      height: MediaQuery.sizeOf(context).height * .75,
-      child: Column(
-        children: [
-          const Padding(
-            padding: EdgeInsets.all(18),
-            child: Text(
-              'Comments',
-              style: TextStyle(
-                color: ink,
-                fontSize: 20,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-          ),
-          Expanded(
-            child: FutureBuilder<dynamic>(
-              future: comments,
-              builder: (context, s) {
-                if (s.connectionState == ConnectionState.waiting)
-                  return const Center(
-                    child: CircularProgressIndicator(color: green),
-                  );
-                final rows = s.data is List ? s.data as List : [];
-                if (rows.isEmpty)
-                  return const Center(
-                    child: Text('No comments yet. Start the conversation.'),
-                  );
-                return ListView.builder(
-                  itemCount: rows.length,
-                  itemBuilder: (context, i) {
-                    final c = rows[i] is Map
-                        ? Map<String, dynamic>.from(rows[i] as Map)
-                        : <String, dynamic>{};
-                    final user = c['user'];
-                    return ListTile(
-                      leading: const CircleAvatar(child: Icon(Icons.person)),
-                      title: Text(
-                        (user is Map
-                                    ? (user['displayName'] ?? user['username'])
-                                    : null)
-                                ?.toString() ??
-                            'Neighbour',
-                      ),
-                      subtitle: Text((c['text'] ?? '').toString()),
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: text,
-                    decoration: const InputDecoration(
-                      hintText: 'Write a comment',
-                    ),
+  Widget build(BuildContext context) {
+    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
+    return AnimatedPadding(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+      padding: EdgeInsets.only(bottom: keyboardInset),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: MediaQuery.sizeOf(context).height * .75,
+          child: Column(
+            children: [
+              const Padding(
+                padding: EdgeInsets.all(18),
+                child: Text(
+                  'Comments',
+                  style: TextStyle(
+                    color: ink,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900,
                   ),
                 ),
-                IconButton(
-                  onPressed: sending ? null : send,
-                  icon: const Icon(Icons.send, color: green),
+              ),
+              Expanded(
+                child: FutureBuilder<dynamic>(
+                  future: comments,
+                  builder: (context, s) {
+                    if (s.connectionState == ConnectionState.waiting)
+                      return const Center(
+                        child: CircularProgressIndicator(color: green),
+                      );
+                    final rows = s.data is List ? s.data as List : [];
+                    if (rows.isEmpty)
+                      return const Center(
+                        child: Text('No comments yet. Start the conversation.'),
+                      );
+                    return ListView.builder(
+                      itemCount: rows.length,
+                      itemBuilder: (context, i) {
+                        final c = rows[i] is Map
+                            ? Map<String, dynamic>.from(rows[i] as Map)
+                            : <String, dynamic>{};
+                        final user = c['user'];
+                        final avatarPath = user is Map
+                            ? user['avatarPath']
+                            : null;
+                        final userId = user is Map
+                            ? user['id']?.toString()
+                            : null;
+                        final avatar =
+                            avatarPath is String && avatarPath.trim().isNotEmpty
+                            ? NetworkImage(
+                                avatarPath.startsWith('http')
+                                    ? avatarPath
+                                    : '${api.apiBaseUrl}${avatarPath.startsWith('/') ? avatarPath : '/$avatarPath'}',
+                              )
+                            : null;
+                        final replyRows = c['replies'] is List
+                            ? c['replies'] as List
+                            : const [];
+                        final liked = c['likedByMe'] == true;
+                        final commentId = c['id']?.toString() ?? '';
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              ListTile(
+                                onTap: userId == null
+                                    ? null
+                                    : () => Navigator.of(context).push(
+                                        MaterialPageRoute(
+                                          builder: (_) => PublicProfileScreen(
+                                            userId: userId,
+                                          ),
+                                        ),
+                                      ),
+                                leading: CircleAvatar(
+                                  backgroundImage: avatar,
+                                  child: avatar == null
+                                      ? const Icon(Icons.person)
+                                      : null,
+                                ),
+                                title: Text(
+                                  (user is Map
+                                              ? (user['displayName'] ??
+                                                    user['username'])
+                                              : null)
+                                          ?.toString() ??
+                                      'Neighbour',
+                                ),
+                                subtitle: Text((c['text'] ?? '').toString()),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  left: 68,
+                                  bottom: 5,
+                                ),
+                                child: Wrap(
+                                  spacing: 14,
+                                  children: [
+                                    InkWell(
+                                      onTap: () async {
+                                        try {
+                                          final result = liked
+                                              ? await api.delete(
+                                                  '/comments/$commentId/like',
+                                                )
+                                              : await api.post(
+                                                  '/comments/$commentId/like',
+                                                  {},
+                                                );
+                                          if (result is Map) {
+                                            c['likedByMe'] = result['liked'];
+                                            c['likeCount'] =
+                                                result['likeCount'];
+                                          }
+                                          if (mounted)
+                                            setState(
+                                              () => comments = _loadComments(),
+                                            );
+                                        } catch (e) {
+                                          if (mounted)
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(
+                                                  SnackBar(
+                                                    content: Text(e.toString()),
+                                                  ),
+                                                );
+                                        }
+                                      },
+                                      child: Text(
+                                        '${liked ? '♥' : '♡'} ${c['likeCount'] ?? 0}',
+                                        style: TextStyle(
+                                          color: liked ? Colors.red : ink,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                    InkWell(
+                                      onTap: () {
+                                        setState(() {
+                                          _replyToCommentId = commentId;
+                                          text.text =
+                                              '@${user is Map ? (user['username'] ?? '') : ''} ';
+                                        });
+                                      },
+                                      child: Text(
+                                        'Reply (${c['replyCount'] ?? replyRows.length})',
+                                        style: const TextStyle(
+                                          color: green,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              ...replyRows.map((raw) {
+                                final reply = raw is Map
+                                    ? Map<String, dynamic>.from(raw)
+                                    : <String, dynamic>{};
+                                final replyUser = reply['user'];
+                                final replyName = replyUser is Map
+                                    ? (replyUser['displayName'] ??
+                                          replyUser['username'])
+                                    : 'Neighbour';
+                                return Padding(
+                                  padding: const EdgeInsets.only(
+                                    left: 54,
+                                    right: 8,
+                                    bottom: 5,
+                                  ),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Icon(
+                                        Icons.subdirectory_arrow_right,
+                                        size: 18,
+                                        color: green,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              replyName.toString(),
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                            Text(
+                                              (reply['text'] ?? '').toString(),
+                                            ),
+                                            Text(
+                                              '♡ ${reply['likeCount'] ?? 0}',
+                                              style: const TextStyle(
+                                                color: Colors.grey,
+                                                fontSize: 12,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }),
+                            ],
+                          ),
+                        );
+                      },
+                    );
+                  },
                 ),
-              ],
-            ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: text,
+                        textInputAction: TextInputAction.send,
+                        minLines: 1,
+                        maxLines: 4,
+                        onSubmitted: (_) => sending ? null : send(),
+                        decoration: InputDecoration(
+                          hintText: _replyToCommentId == null
+                              ? 'Write a comment'
+                              : 'Write a reply',
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 15,
+                          ),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: sending ? null : send,
+                      icon: const Icon(Icons.send, color: green),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class ReportScreen extends StatefulWidget {
@@ -3207,19 +5897,32 @@ class _ReportScreenState extends State<ReportScreen> {
   final formKey = GlobalKey<FormState>();
   final category = TextEditingController();
   final description = TextEditingController();
+  final addressController = TextEditingController();
+  String locationSource = 'gps_captured';
+  String capturedAddress = '';
+  String _gpsDetectedAddress = '';
   String capturedState = '';
   String capturedDistrict = '';
-  final picker = ImagePicker();
   final ReportDraftStore _draftStore = ReportDraftStore();
   static const Uuid _uuid = Uuid();
   String _clientRequestId = '';
   File? image;
+  final List<File> _additionalImages = [];
+  final Map<String, String> _uploadedAttachmentPaths = {};
+  final Map<String, String> _attachmentUploadRequestIds = {};
   String? _uploadedImagePath;
   String? _draftVoiceSubmissionId;
   bool _draftAvailable = false;
   bool _draftSubmissionPending = false;
   bool _draftBusy = false;
-  Position? capturedPosition;
+  Position? capturedPosition; // Immutable GPS point for the primary photo.
+  Position? incidentPosition; // User-selected location of the reported issue.
+  Position? _lastEvidencePosition;
+  String _lastEvidenceAddress = '';
+  String _lastEvidenceState = '';
+  String _lastEvidenceDistrict = '';
+  DateTime? _lastEvidenceCapturedAt;
+  final List<Map<String, dynamic>> _evidenceMetadata = [];
   bool anonymous = true;
   bool busy = false;
   String? error;
@@ -3247,7 +5950,7 @@ class _ReportScreenState extends State<ReportScreen> {
   }
 
   Future<void> _saveDraft() async {
-    if (image == null || capturedPosition == null) {
+    if (image == null || (incidentPosition ?? capturedPosition) == null) {
       setState(
         () =>
             error = 'Take an issue photo with location before saving a draft.',
@@ -3263,14 +5966,25 @@ class _ReportScreenState extends State<ReportScreen> {
         category: category.text.trim(),
         description: description.text.trim(),
         image: image!,
-        latitude: capturedPosition!.latitude,
-        longitude: capturedPosition!.longitude,
+        latitude: (incidentPosition ?? capturedPosition)!.latitude,
+        longitude: (incidentPosition ?? capturedPosition)!.longitude,
         state: capturedState,
         district: capturedDistrict,
         anonymous: anonymous,
         clientRequestId: _clientRequestId,
         voiceSubmissionId: _draftVoiceSubmissionId,
         uploadedPublicPath: _uploadedImagePath,
+        additionalImages: _additionalImages,
+        uploadedAttachmentPaths: _uploadedAttachmentPaths,
+        attachmentUploadRequestIds: _additionalImages
+            .map(
+              (file) =>
+                  _attachmentUploadRequestIds.putIfAbsent(file.path, _uuid.v4),
+            )
+            .toList(),
+        evidenceMetadata: _evidenceMetadata,
+        incidentAddress: capturedAddress,
+        locationSource: locationSource,
       );
       if (!mounted) return;
       setState(() {
@@ -3302,7 +6016,30 @@ class _ReportScreenState extends State<ReportScreen> {
       description.text = draft.description;
       setState(() {
         image = File(draft.imagePath);
-        capturedPosition = Position(
+        final primaryEvidence = draft.evidenceMetadata.isNotEmpty
+            ? draft.evidenceMetadata.first
+            : null;
+        final evidenceLatitude = primaryEvidence?['latitude'];
+        final evidenceLongitude = primaryEvidence?['longitude'];
+        capturedPosition = evidenceLatitude is num && evidenceLongitude is num
+            ? Position(
+                latitude: evidenceLatitude.toDouble(),
+                longitude: evidenceLongitude.toDouble(),
+                timestamp:
+                    DateTime.tryParse(
+                      (primaryEvidence?['capturedAt'] ?? '').toString(),
+                    ) ??
+                    DateTime.now(),
+                accuracy: 0,
+                altitude: 0,
+                altitudeAccuracy: 0,
+                heading: 0,
+                headingAccuracy: 0,
+                speed: 0,
+                speedAccuracy: 0,
+              )
+            : null;
+        incidentPosition = Position(
           latitude: draft.latitude,
           longitude: draft.longitude,
           timestamp: DateTime.now(),
@@ -3322,6 +6059,35 @@ class _ReportScreenState extends State<ReportScreen> {
             ? draft.clientRequestId
             : _uuid.v4();
         _uploadedImagePath = draft.uploadedPublicPath;
+        _additionalImages
+          ..clear()
+          ..addAll(draft.additionalImagePaths.map(File.new));
+        _uploadedAttachmentPaths
+          ..clear()
+          ..addAll(draft.uploadedAttachmentPaths);
+        _attachmentUploadRequestIds
+          ..clear()
+          ..addEntries([
+            for (var i = 0; i < draft.additionalImagePaths.length; i++)
+              if (i < draft.attachmentUploadRequestIds.length)
+                MapEntry(
+                  draft.additionalImagePaths[i],
+                  draft.attachmentUploadRequestIds[i],
+                ),
+          ]);
+        _evidenceMetadata
+          ..clear()
+          ..addAll(draft.evidenceMetadata);
+        capturedAddress = draft.incidentAddress.isNotEmpty
+            ? draft.incidentAddress
+            : (_evidenceMetadata.isNotEmpty
+                  ? (_evidenceMetadata.first['gpsAddress'] ?? '').toString()
+                  : '');
+        _gpsDetectedAddress = _evidenceMetadata.isNotEmpty
+            ? (_evidenceMetadata.first['gpsAddress'] ?? '').toString()
+            : capturedAddress;
+        addressController.text = capturedAddress;
+        locationSource = draft.locationSource;
         _draftSubmissionPending = draft.submissionPending;
         _draftAvailable = false;
         error = null;
@@ -3360,83 +6126,425 @@ class _ReportScreenState extends State<ReportScreen> {
   void dispose() {
     category.dispose();
     description.dispose();
+    addressController.dispose();
     super.dispose();
   }
 
   Future<void> pickImage() async {
     setState(() => error = null);
     try {
-      // Capture the location immediately before opening the camera so the
-      // report's coordinates describe where the evidence was taken.
-      final position = await getPosition();
-      final picked = await picker.pickImage(
-        source: ImageSource.camera,
-        imageQuality: 82,
-        maxWidth: 1800,
-        preferredCameraDevice: CameraDevice.rear,
-      );
-      if (picked != null && mounted) {
-        final marks = await Geocoding().placemarkFromCoordinates(
-          position.latitude,
-          position.longitude,
-        );
-        final place = marks.isNotEmpty ? marks.first : null;
-        final city =
-            place?.locality ??
-            place?.subAdministrativeArea ??
-            'Unknown location';
-        final state = place?.administrativeArea ?? '';
-        final bytes = await File(picked.path).readAsBytes();
-        final decoded = img.decodeImage(bytes);
-        if (decoded == null)
-          throw const ApiException(
-            'Could not process the captured photo. Please retake it.',
-          );
-        final line1 = 'FIXMYINDIA  •  $city, $state';
-        final line2 =
-            '${position.latitude.toStringAsFixed(5)}, ${position.longitude.toStringAsFixed(5)}  •  ${DateFormat('dd MMM yyyy, HH:mm').format(DateTime.now())}';
-        final y = decoded.height - 76;
-        img.fillRect(
-          decoded,
-          x1: 0,
-          y1: y,
-          x2: decoded.width - 1,
-          y2: decoded.height - 1,
-          color: img.ColorRgba8(0, 0, 0, 190),
-        );
-        img.drawString(
-          decoded,
-          line1,
-          font: img.arial24,
-          x: 18,
-          y: y + 8,
-          color: img.ColorRgb8(255, 255, 255),
-        );
-        img.drawString(
-          decoded,
-          line2,
-          font: img.arial24,
-          x: 18,
-          y: y + 42,
-          color: img.ColorRgb8(255, 255, 255),
-        );
-        final stamped = File(picked.path)
-          ..writeAsBytesSync(img.encodeJpg(decoded, quality: 90));
-        if (mounted)
-          setState(() {
-            image = stamped;
-            // A newly captured photo must never reuse a previous upload path.
-            _uploadedImagePath = null;
-            capturedPosition = position;
-            capturedState = state;
-            capturedDistrict = city;
-          });
-      }
+      final captured = await _captureAndStampEvidence();
+      if (captured == null || !mounted || _lastEvidencePosition == null) return;
+      setState(() {
+        image = captured;
+        _uploadedImagePath = null;
+        _uploadedAttachmentPaths.clear();
+        _attachmentUploadRequestIds.clear();
+        capturedPosition = _lastEvidencePosition;
+        incidentPosition = _lastEvidencePosition;
+        capturedAddress = _lastEvidenceAddress;
+        _gpsDetectedAddress = _lastEvidenceAddress;
+        addressController.text = capturedAddress;
+        locationSource = 'gps_captured';
+        capturedState = _lastEvidenceState;
+        capturedDistrict = _lastEvidenceDistrict;
+        _additionalImages.clear();
+        _evidenceMetadata
+          ..clear()
+          ..add(_currentEvidenceMetadata());
+      });
     } on ApiException catch (e) {
       if (mounted) setState(() => error = e.message);
     } catch (e) {
       if (mounted) setState(() => error = 'Could not capture the photo: $e');
     }
+  }
+
+  Future<File?> _captureAndStampEvidence() async {
+    final position = await getPosition();
+    final marks = await Geocoding().placemarkFromCoordinates(
+      position.latitude,
+      position.longitude,
+    );
+    final place = marks.isNotEmpty ? marks.first : null;
+    final city =
+        place?.locality ?? place?.subAdministrativeArea ?? 'Unknown location';
+    final state = place?.administrativeArea ?? '';
+    final address =
+        [
+              place?.name,
+              place?.street,
+              place?.subLocality,
+              place?.locality,
+              place?.subAdministrativeArea,
+              place?.administrativeArea,
+              place?.postalCode,
+            ]
+            .whereType<String>()
+            .map((v) => v.trim())
+            .where((v) => v.isNotEmpty)
+            .toSet()
+            .join(', ');
+    final picked = await Navigator.of(context).push<File>(
+      MaterialPageRoute(
+        builder: (_) => IssueCameraScreen(
+          latitude: position.latitude,
+          longitude: position.longitude,
+          address: address.isEmpty ? '$city, $state' : address,
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return null;
+    final capturedAt = DateTime.now();
+    final decoded = img.decodeImage(await picked.readAsBytes());
+    if (decoded == null)
+      throw const ApiException(
+        'Could not process the captured photo. Please retake it.',
+      );
+    final y = decoded.height - 76;
+    img.fillRect(
+      decoded,
+      x1: 0,
+      y1: y,
+      x2: decoded.width - 1,
+      y2: decoded.height - 1,
+      color: img.ColorRgba8(0, 0, 0, 190),
+    );
+    img.drawString(
+      decoded,
+      'FIXMYINDIA  •  ${address.isEmpty ? '$city, $state' : address}',
+      font: img.arial24,
+      x: 18,
+      y: y + 8,
+      color: img.ColorRgb8(255, 255, 255),
+    );
+    img.drawString(
+      decoded,
+      '${position.latitude.toStringAsFixed(5)}, ${position.longitude.toStringAsFixed(5)}  •  ${DateFormat('dd MMM yyyy, HH:mm').format(capturedAt)}',
+      font: img.arial24,
+      x: 18,
+      y: y + 42,
+      color: img.ColorRgb8(255, 255, 255),
+    );
+    // Add a small map tile with a location pin. Tile retrieval is best-effort:
+    // evidence capture still succeeds offline, with a coordinate-grid fallback.
+    final miniMap = await _loadEvidenceMiniMap(position);
+    final panelWidth = math.min(168, math.max(1, decoded.width - 16));
+    final panelHeight = math.min(108, math.max(1, decoded.height - 90));
+    final mapX = math.max(8, decoded.width - panelWidth - 16);
+    final mapY = math.max(8, decoded.height - panelHeight - 82);
+    final boundedMap = miniMap == null
+        ? null
+        : img.copyResize(miniMap, width: panelWidth, height: panelHeight);
+    img.fillRect(
+      decoded,
+      x1: mapX - 4,
+      y1: mapY - 4,
+      x2: math.min(decoded.width - 1, mapX + panelWidth + 4),
+      y2: math.min(decoded.height - 1, mapY + panelHeight + 16),
+      color: img.ColorRgb8(255, 255, 255),
+    );
+    if (boundedMap != null) {
+      img.compositeImage(decoded, boundedMap, dstX: mapX, dstY: mapY);
+    } else {
+      img.fillRect(
+        decoded,
+        x1: mapX,
+        y1: mapY,
+        x2: math.min(decoded.width - 1, mapX + panelWidth - 1),
+        y2: math.min(decoded.height - 1, mapY + panelHeight - 1),
+        color: img.ColorRgb8(232, 239, 235),
+      );
+      for (var line = 1; line < 5; line++) {
+        final offset = (line * panelWidth / 5).round();
+        img.drawLine(
+          decoded,
+          x1: math.min(decoded.width - 1, mapX + offset),
+          y1: mapY,
+          x2: math.min(decoded.width - 1, mapX + offset),
+          y2: math.min(decoded.height - 1, mapY + panelHeight - 1),
+          color: img.ColorRgb8(190, 205, 196),
+          thickness: 2,
+        );
+        img.drawLine(
+          decoded,
+          x1: mapX,
+          y1: math.min(decoded.height - 1, mapY + offset),
+          x2: math.min(decoded.width - 1, mapX + panelWidth - 1),
+          y2: math.min(decoded.height - 1, mapY + offset),
+          color: img.ColorRgb8(190, 205, 196),
+          thickness: 2,
+        );
+      }
+      img.drawCircle(
+        decoded,
+        x: math.min(decoded.width - 1, mapX + panelWidth ~/ 2),
+        y: math.min(decoded.height - 1, mapY + panelHeight ~/ 2),
+        radius: 8,
+        color: img.ColorRgb8(210, 35, 45),
+      );
+    }
+    img.drawString(
+      decoded,
+      '© OpenStreetMap',
+      font: img.arial14,
+      x: mapX + 3,
+      y: math.min(decoded.height - 14, mapY + panelHeight - 14),
+      color: img.ColorRgb8(20, 30, 25),
+    );
+    await picked.writeAsBytes(img.encodeJpg(decoded, quality: 90), flush: true);
+    _lastEvidencePosition = position;
+    _lastEvidenceAddress = address.isEmpty ? '$city, $state' : address;
+    _lastEvidenceState = state;
+    _lastEvidenceDistrict = city;
+    _lastEvidenceCapturedAt = capturedAt;
+    return picked;
+  }
+
+  Future<void> pickIncidentLocation() async {
+    final origin = incidentPosition ?? capturedPosition;
+    if (origin == null || busy) return;
+    final initial = LatLng(origin.latitude, origin.longitude);
+    LatLng selected = initial;
+    final result = await showDialog<LatLng>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Pin the incident location'),
+          content: SizedBox(
+            width: 520,
+            height: 390,
+            child: Column(
+              children: [
+                const Text(
+                  'Camera GPS stays attached to each photo. Move this pin if the actual issue is somewhere else.',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF667085)),
+                ),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: FlutterMap(
+                      options: MapOptions(
+                        initialCenter: selected,
+                        initialZoom: 15,
+                        onTap: (_, point) =>
+                            setDialogState(() => selected = point),
+                      ),
+                      children: [
+                        TileLayer(
+                          urlTemplate:
+                              'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                          userAgentPackageName: 'in.fixmyindia.app',
+                        ),
+                        MarkerLayer(
+                          markers: [
+                            Marker(
+                              point: selected,
+                              width: 44,
+                              height: 48,
+                              child: const Icon(
+                                Icons.location_pin,
+                                color: Colors.red,
+                                size: 42,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const RichAttributionWidget(
+                          attributions: [
+                            TextSourceAttribution(
+                              '© OpenStreetMap contributors',
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, selected),
+              child: const Text('Use this location'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    try {
+      final marks = await Geocoding().placemarkFromCoordinates(
+        result.latitude,
+        result.longitude,
+      );
+      final place = marks.isNotEmpty ? marks.first : null;
+      final city =
+          place?.locality ?? place?.subAdministrativeArea ?? 'Unknown location';
+      final state = place?.administrativeArea ?? '';
+      final address =
+          [
+                place?.name,
+                place?.street,
+                place?.subLocality,
+                place?.locality,
+                place?.subAdministrativeArea,
+                place?.administrativeArea,
+                place?.postalCode,
+              ]
+              .whereType<String>()
+              .map((v) => v.trim())
+              .where((v) => v.isNotEmpty)
+              .toSet()
+              .join(', ');
+      setState(() {
+        incidentPosition = Position(
+          latitude: result.latitude,
+          longitude: result.longitude,
+          timestamp: DateTime.now(),
+          accuracy: 0,
+          altitude: 0,
+          altitudeAccuracy: 0,
+          heading: 0,
+          headingAccuracy: 0,
+          speed: 0,
+          speedAccuracy: 0,
+        );
+        capturedAddress = address.isEmpty ? '$city, $state' : address;
+        _gpsDetectedAddress = capturedAddress;
+        addressController.text = capturedAddress;
+        capturedState = state;
+        capturedDistrict = city;
+        locationSource = 'map_selected';
+      });
+    } catch (e) {
+      if (mounted)
+        setState(
+          () => error = 'Could not resolve the selected incident address: $e',
+        );
+    }
+  }
+
+  Future<img.Image?> _loadEvidenceMiniMap(Position position) async {
+    const zoom = 16;
+    final latitudeRadians = position.latitude * math.pi / 180;
+    final n = math.pow(2, zoom).toDouble();
+    final tileXFloat = (position.longitude + 180) / 360 * n;
+    final tileYFloat =
+        (1 -
+            math.log(
+                  math.tan(latitudeRadians) + 1 / math.cos(latitudeRadians),
+                ) /
+                math.pi) /
+        2 *
+        n;
+    final tileX = tileXFloat.floor();
+    final tileY = tileYFloat.floor();
+    final pixelX = ((tileXFloat - tileX) * 256).round();
+    final pixelY = ((tileYFloat - tileY) * 256).round();
+    final client = HttpClient()
+      ..userAgent =
+          'FixMyIndia/1.0 (evidence map; contact: support@fixmyindia.in)';
+    try {
+      final request = await client
+          .getUrl(
+            Uri.parse('https://tile.openstreetmap.org/$zoom/$tileX/$tileY.png'),
+          )
+          .timeout(const Duration(seconds: 4));
+      final response = await request.close().timeout(
+        const Duration(seconds: 4),
+      );
+      if (response.statusCode != HttpStatus.ok) return null;
+      final bytes = await consolidateHttpClientResponseBytes(response)
+          .timeout(const Duration(seconds: 4));
+      final tile = img.decodeImage(bytes);
+      if (tile == null) return null;
+      final preview = img.copyResize(tile, width: 168, height: 108);
+      final pinX = (pixelX / 256 * 168).round().clamp(0, 167);
+      final pinY = (pixelY / 256 * 108).round().clamp(0, 107);
+      img.drawCircle(
+        preview,
+        x: pinX,
+        y: pinY,
+        radius: 8,
+        color: img.ColorRgb8(210, 35, 45),
+      );
+      img.drawCircle(
+        preview,
+        x: pinX,
+        y: pinY,
+        radius: 3,
+        color: img.ColorRgb8(255, 255, 255),
+      );
+      return preview;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Map<String, dynamic> _currentEvidenceMetadata() => {
+    'latitude': _lastEvidencePosition?.latitude,
+    'longitude': _lastEvidencePosition?.longitude,
+    'gpsAddress': _lastEvidenceAddress,
+    'state': _lastEvidenceState,
+    'district': _lastEvidenceDistrict,
+    'capturedAt': (_lastEvidenceCapturedAt ?? DateTime.now())
+        .toUtc()
+        .toIso8601String(),
+  };
+
+  Future<void> pickAdditionalImages() async {
+    if (busy) return;
+    while (mounted && image != null && _additionalImages.length < 7) {
+      final next = await _captureAndStampEvidence();
+      if (!mounted || next == null) break;
+      setState(() {
+        _additionalImages.add(next);
+        _evidenceMetadata.add(_currentEvidenceMetadata());
+        error = null;
+      });
+      if (_additionalImages.length >= 7) break;
+      final addAnother = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Photo added'),
+          content: Text(
+            '${_additionalImages.length + 1} of 8 photos captured. Take another?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Finish'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Take another'),
+            ),
+          ],
+        ),
+      );
+      if (addAnother != true) break;
+    }
+  }
+
+  void removeAdditionalImage(int index) {
+    if (busy) return;
+    setState(() {
+      final removed = _additionalImages.removeAt(index);
+      _uploadedAttachmentPaths.remove(removed.path);
+      _attachmentUploadRequestIds.remove(removed.path);
+      if (index + 1 < _evidenceMetadata.length) {
+        _evidenceMetadata.removeAt(index + 1);
+      }
+    });
   }
 
   Future<Position> getPosition() async {
@@ -3471,10 +6579,17 @@ class _ReportScreenState extends State<ReportScreen> {
     formKey.currentState!.reset();
     category.clear();
     description.clear();
+    addressController.clear();
+    capturedAddress = '';
+    _gpsDetectedAddress = '';
+    locationSource = 'gps_captured';
     capturedState = '';
     capturedDistrict = '';
     setState(() {
       image = null;
+      _additionalImages.clear();
+      _evidenceMetadata.clear();
+      _uploadedAttachmentPaths.clear();
       _uploadedImagePath = null;
       capturedPosition = null;
       anonymous = true;
@@ -3499,7 +6614,8 @@ class _ReportScreenState extends State<ReportScreen> {
       error = null;
     });
     try {
-      final position = capturedPosition!;
+      final position = incidentPosition ?? capturedPosition!;
+
       // Persist the explicit submit intent before the first network operation.
       // A restart or lost connection can then surface this as a pending action.
       await _draftStore.save(
@@ -3515,6 +6631,17 @@ class _ReportScreenState extends State<ReportScreen> {
         submissionPending: true,
         voiceSubmissionId: _draftVoiceSubmissionId,
         uploadedPublicPath: _uploadedImagePath,
+        additionalImages: _additionalImages,
+        uploadedAttachmentPaths: _uploadedAttachmentPaths,
+        attachmentUploadRequestIds: _additionalImages
+            .map(
+              (file) =>
+                  _attachmentUploadRequestIds.putIfAbsent(file.path, _uuid.v4),
+            )
+            .toList(),
+        evidenceMetadata: _evidenceMetadata,
+        incidentAddress: capturedAddress,
+        locationSource: locationSource,
       );
       // Resolve an earlier ambiguous attempt before uploading evidence again.
       // This is especially important after restoring a saved draft on restart.
@@ -3529,6 +6656,19 @@ class _ReportScreenState extends State<ReportScreen> {
         image!,
         uploadRequestId: _clientRequestId,
       );
+      final attachmentPaths = <String>[];
+      for (var i = 0; i < _additionalImages.length; i++) {
+        final file = _additionalImages[i];
+        final attachmentPath = _uploadedAttachmentPaths[file.path] ??= await api
+            .uploadPublicImage(
+              file,
+              uploadRequestId: _attachmentUploadRequestIds.putIfAbsent(
+                file.path,
+                _uuid.v4,
+              ),
+            );
+        attachmentPaths.add(attachmentPath);
+      }
       await _draftStore.save(
         category: category.text.trim(),
         description: description.text.trim(),
@@ -3542,9 +6682,21 @@ class _ReportScreenState extends State<ReportScreen> {
         submissionPending: true,
         voiceSubmissionId: _draftVoiceSubmissionId,
         uploadedPublicPath: path,
+        additionalImages: _additionalImages,
+        uploadedAttachmentPaths: _uploadedAttachmentPaths,
+        attachmentUploadRequestIds: _additionalImages
+            .map(
+              (file) =>
+                  _attachmentUploadRequestIds.putIfAbsent(file.path, _uuid.v4),
+            )
+            .toList(),
+        evidenceMetadata: _evidenceMetadata,
+        incidentAddress: capturedAddress,
+        locationSource: locationSource,
       );
       await api.createIssue(
         imageUrl: path,
+        attachments: attachmentPaths,
         description: description.text.trim(),
         category: category.text.trim(),
         latitude: position.latitude,
@@ -3554,6 +6706,9 @@ class _ReportScreenState extends State<ReportScreen> {
         anonymous: anonymous,
         clientRequestId: _clientRequestId,
         voiceSubmissionId: _draftVoiceSubmissionId,
+        evidenceMetadata: _evidenceMetadata,
+        incidentAddress: capturedAddress,
+        locationSource: locationSource,
       );
       await _completeSubmission();
     } on ApiException catch (e) {
@@ -3575,24 +6730,35 @@ class _ReportScreenState extends State<ReportScreen> {
     child: ListView(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 30),
       children: [
-        const Text(
-          'Raise an issue',
-          style: TextStyle(
-            color: ink,
-            fontSize: 26,
-            fontWeight: FontWeight.w900,
-          ),
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'New report',
+                style: TextStyle(
+                  color: ink,
+                  fontSize: 25,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+            FilledButton.tonalIcon(
+              onPressed: busy ? null : submit,
+              icon: const Icon(Icons.send_rounded, size: 17),
+              label: Text(busy ? 'Sharing…' : 'Share'),
+            ),
+          ],
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         const Text(
-          'A clear photo and location help the right people act.',
-          style: TextStyle(color: Color(0xFF667085)),
+          'Capture it, add a caption and share it with your community.',
+          style: TextStyle(color: Color(0xFF667085), fontSize: 13),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 16),
         GestureDetector(
           onTap: busy ? null : pickImage,
           child: Container(
-            height: 185,
+            height: 260,
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(20),
@@ -3603,10 +6769,10 @@ class _ReportScreenState extends State<ReportScreen> {
                 ? const Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.add_a_photo_outlined, size: 36, color: green),
+                      Icon(Icons.add_a_photo_outlined, size: 42, color: green),
                       SizedBox(height: 9),
                       Text(
-                        'Take an issue photo',
+                        'Take a photo of the issue',
                         style: TextStyle(
                           color: ink,
                           fontWeight: FontWeight.w800,
@@ -3625,7 +6791,11 @@ class _ReportScreenState extends State<ReportScreen> {
                 : Stack(
                     fit: StackFit.expand,
                     children: [
-                      Image.file(image!, fit: BoxFit.cover),
+                      Image.file(
+                        image!,
+                        fit: BoxFit.contain,
+                        alignment: Alignment.center,
+                      ),
                       Positioned(
                         right: 8,
                         top: 8,
@@ -3635,6 +6805,7 @@ class _ReportScreenState extends State<ReportScreen> {
                             onPressed: () => setState(() {
                               image = null;
                               capturedPosition = null;
+                              incidentPosition = null;
                             }),
                             icon: const Icon(Icons.close, color: Colors.white),
                           ),
@@ -3644,6 +6815,59 @@ class _ReportScreenState extends State<ReportScreen> {
                   ),
           ),
         ),
+        if (image != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Row(
+              children: [
+                OutlinedButton.icon(
+                  onPressed: busy ? null : pickAdditionalImages,
+                  icon: const Icon(Icons.add_a_photo_outlined),
+                  label: Text('Add photos (${1 + _additionalImages.length}/8)'),
+                ),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Every photo must be captured in FMI',
+                    style: TextStyle(fontSize: 11, color: Color(0xFF667085)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (_additionalImages.isNotEmpty)
+          SizedBox(
+            height: 92,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: _additionalImages.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, index) => Stack(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.file(
+                      _additionalImages[index],
+                      width: 88,
+                      height: 88,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    child: IconButton.filledTonal(
+                      onPressed: busy
+                          ? null
+                          : () => removeAdditionalImage(index),
+                      icon: const Icon(Icons.close, size: 15),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         if (image != null && capturedPosition != null)
           Padding(
             padding: const EdgeInsets.only(top: 10),
@@ -3653,7 +6877,7 @@ class _ReportScreenState extends State<ReportScreen> {
                 const SizedBox(width: 5),
                 Expanded(
                   child: Text(
-                    'GPS evidence attached · ${capturedPosition!.latitude.toStringAsFixed(5)}, ${capturedPosition!.longitude.toStringAsFixed(5)}',
+                    'Photo GPS: ${capturedPosition!.latitude.toStringAsFixed(5)}, ${capturedPosition!.longitude.toStringAsFixed(5)}',
                     style: const TextStyle(
                       color: green,
                       fontSize: 11,
@@ -3664,7 +6888,51 @@ class _ReportScreenState extends State<ReportScreen> {
               ],
             ),
           ),
-        const SizedBox(height: 18),
+        if (image != null && capturedPosition != null) ...[
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: busy ? null : pickIncidentLocation,
+            icon: const Icon(Icons.add_location_alt_outlined),
+            label: const Text('Pin exact incident location on map'),
+          ),
+          Text(
+            locationSource == 'map_selected'
+                ? 'Incident pin selected on map. Original camera GPS is preserved in photo evidence.'
+                : 'Incident location currently uses the camera GPS position.',
+            style: const TextStyle(fontSize: 11, color: Color(0xFF667085)),
+          ),
+          const SizedBox(height: 8),
+          TextFormField(
+            controller: addressController,
+            enabled: !busy,
+            minLines: 1,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Incident address',
+              helperText: 'You can correct the address. Original GPS coordinates stay unchanged.',
+              prefixIcon: Icon(Icons.edit_location_alt_outlined, color: green),
+            ),
+            onChanged: (value) {
+              capturedAddress = value;
+              locationSource = value.trim() == _gpsDetectedAddress.trim()
+                  ? 'gps_captured'
+                  : 'user_corrected_address';
+              capturedAddress = value.trim();
+            },
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Location source: ${locationSource == 'gps_captured'
+                  ? 'Camera GPS'
+                  : locationSource == 'map_selected'
+                  ? 'Map-selected incident location'
+                  : 'User-corrected address'}',
+              style: const TextStyle(fontSize: 11, color: Color(0xFF667085)),
+            ),
+          ),
+        ],
+        const SizedBox(height: 14),
         Form(
           key: formKey,
           child: Column(
@@ -3672,8 +6940,9 @@ class _ReportScreenState extends State<ReportScreen> {
               TextFormField(
                 controller: category,
                 decoration: const InputDecoration(
-                  labelText: 'Issue category',
-                  hintText: 'Road damage, waste, water…',
+                  labelText: 'Category',
+                  hintText: 'Roads, waste, water…',
+                  prefixIcon: Icon(Icons.sell_outlined, color: green),
                 ),
                 validator: (v) =>
                     v == null || v.trim().isEmpty ? 'Enter a category.' : null,
@@ -3685,8 +6954,9 @@ class _ReportScreenState extends State<ReportScreen> {
                 maxLines: 5,
                 maxLength: 2000,
                 decoration: const InputDecoration(
-                  labelText: 'What needs fixing?',
-                  hintText: 'Describe the issue and who it affects.',
+                  labelText: 'Caption',
+                  hintText: 'Describe what needs fixing and who it affects…',
+                  alignLabelWithHint: true,
                 ),
                 validator: (v) => v == null || v.trim().length < 8
                     ? 'Add a little more detail.'
@@ -3767,7 +7037,7 @@ class _ReportScreenState extends State<ReportScreen> {
                   ),
                 )
               : const Icon(Icons.send_rounded),
-          label: Text(busy ? 'Submitting report…' : 'Submit report'),
+          label: Text(busy ? 'Sharing report…' : 'Share report'),
         ),
         const SizedBox(height: 10),
         const Text(
@@ -3803,10 +7073,30 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
   }
 
   void refresh() {
+    unawaited(_redirectIfOwnProfile());
     profile = api.get('/users/${widget.userId}');
     following = api
         .get('/follow/following/me?limit=100&offset=0')
         .then((v) => v is List ? v : <dynamic>[]);
+    posts = api.fetchUserPosts(widget.userId);
+  }
+
+  Future<void> _redirectIfOwnProfile() async {
+    try {
+      final me = await api.get('/users/me');
+      if (!mounted || me is! Map || me['id']?.toString() != widget.userId)
+        return;
+      _homeTabRequest.value = 4;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    } catch (_) {}
+  }
+
+  ImageProvider? _publicAvatar(dynamic path) {
+    if (path is! String || path.trim().isEmpty) return null;
+    final url = path.startsWith('https://')
+        ? path
+        : '${api.apiBaseUrl}${path.startsWith('/') ? path : '/$path'}';
+    return NetworkImage(url);
   }
 
   Future<void> toggleFollow(bool isFollowing) async {
@@ -3869,6 +7159,12 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
       if (result is! Map || result['id'] == null)
         throw const ApiException('Could not start this conversation.');
       if (!mounted) return;
+      if (result['status'] == 'pending') {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Message request sent.')));
+        return;
+      }
       await Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => ChatConversationScreen(
@@ -3908,164 +7204,245 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
         ),
       ],
     ),
-    body: FutureBuilder<dynamic>(
-      future: profile,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting)
-          return const Center(child: CircularProgressIndicator(color: green));
-        if (snapshot.hasError || snapshot.data is! Map)
-          return MessageState(
-            icon: Icons.person_off_outlined,
-            title: 'Profile unavailable',
-            message:
-                snapshot.error?.toString() ?? 'This profile cannot be viewed.',
-          );
-        final p = Map<String, dynamic>.from(snapshot.data as Map);
-        final name = (p['displayName'] ?? 'FixMyIndia member').toString();
-        return ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            Container(
-              padding: const EdgeInsets.all(22),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Column(
-                children: [
-                  const CircleAvatar(
-                    radius: 38,
-                    backgroundColor: Color(0xFFDDF2E7),
-                    child: Icon(Icons.person, color: green, size: 42),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    name,
-                    style: const TextStyle(
-                      color: ink,
-                      fontSize: 21,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                  Text(
-                    '@${p['username'] ?? ''}',
-                    style: const TextStyle(color: Color(0xFF667085)),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    (p['bio'] ?? 'A member of the FixMyIndia community.')
-                        .toString(),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Color(0xFF667085)),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      _PublicStat(
-                        label: 'Reports',
-                        value: p['_count'] is Map ? p['_count']['posts'] : 0,
-                      ),
-                      const SizedBox(width: 28),
-                      _PublicStat(
-                        label: 'Followers',
-                        value: p['_count'] is Map
-                            ? p['_count']['followers']
-                            : 0,
-                      ),
-                      const SizedBox(width: 28),
-                      _PublicStat(
-                        label: 'Following',
-                        value: p['_count'] is Map
-                            ? p['_count']['following']
-                            : 0,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-            const SizedBox(height: 22),
-            const Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Community reports',
-                style: TextStyle(
-                  color: ink,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
+    body: RefreshIndicator(
+      onRefresh: () async {
+        setState(refresh);
+        await Future.wait([profile, following, posts]);
+      },
+      color: green,
+      child: FutureBuilder<dynamic>(
+        future: profile,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting)
+            return const Center(child: CircularProgressIndicator(color: green));
+          if (snapshot.hasError || snapshot.data is! Map)
+            return ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: [
+                const SizedBox(height: 100),
+                MessageState(
+                  icon: Icons.person_off_outlined,
+                  title: 'Profile unavailable',
+                  message:
+                      snapshot.error?.toString() ??
+                      'This profile cannot be viewed.',
                 ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            FutureBuilder<List<dynamic>>(
-              future: posts,
-              builder: (context, reportSnapshot) {
-                if (reportSnapshot.connectionState == ConnectionState.waiting)
-                  return const Padding(
-                    padding: EdgeInsets.all(20),
-                    child: Center(
-                      child: CircularProgressIndicator(color: green),
-                    ),
-                  );
-                if (reportSnapshot.hasError)
-                  return Text(
-                    'Could not load reports: ${reportSnapshot.error}',
-                  );
-                final rows = reportSnapshot.data ?? [];
-                if (rows.isEmpty)
-                  return const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 18),
-                    child: Text('No public reports yet.'),
-                  );
-                return Column(
-                  children: rows
-                      .whereType<Map>()
-                      .map(
-                        (row) =>
-                            IssueCard(post: Map<String, dynamic>.from(row)),
-                      )
-                      .toList(),
-                );
-              },
-            ),
-            FutureBuilder<List<dynamic>>(
-              future: following,
-              builder: (context, f) {
-                final isFollowing = (f.data ?? []).whereType<Map>().any(
-                  (row) => row['id'] == widget.userId,
-                );
-                return Row(
+                Center(
+                  child: TextButton.icon(
+                    onPressed: () => setState(refresh),
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Try again'),
+                  ),
+                ),
+              ],
+            );
+          final p = Map<String, dynamic>.from(snapshot.data as Map);
+          final name = (p['displayName'] ?? 'FixMyIndia member').toString();
+          return ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              Container(
+                padding: const EdgeInsets.all(22),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Column(
                   children: [
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: busy
-                            ? null
-                            : () => toggleFollow(isFollowing),
-                        icon: Icon(
-                          isFollowing
-                              ? Icons.person_remove_outlined
-                              : Icons.person_add_alt_1,
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        GestureDetector(
+                          onTap: () {
+                            final avatar = _publicAvatar(p['avatarPath']);
+                            if (avatar != null)
+                              showDialog<void>(
+                                context: context,
+                                builder: (ctx) => Dialog(
+                                  backgroundColor: Colors.black,
+                                  child: Stack(
+                                    children: [
+                                      InteractiveViewer(
+                                        child: Image(
+                                          image: avatar,
+                                          fit: BoxFit.contain,
+                                        ),
+                                      ),
+                                      Positioned(
+                                        right: 0,
+                                        top: 0,
+                                        child: IconButton(
+                                          onPressed: () => Navigator.pop(ctx),
+                                          icon: const Icon(
+                                            Icons.close,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                          },
+                          child: CircleAvatar(
+                            radius: 42,
+                            backgroundColor: const Color(0xFFDDF2E7),
+                            backgroundImage: _publicAvatar(p['avatarPath']),
+                            child: _publicAvatar(p['avatarPath']) == null
+                                ? const Icon(
+                                    Icons.person,
+                                    color: green,
+                                    size: 44,
+                                  )
+                                : null,
+                          ),
                         ),
-                        label: Text(isFollowing ? 'Following' : 'Follow'),
+                        const SizedBox(width: 18),
+                        Expanded(
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceAround,
+                            children: [
+                              _PublicStat(
+                                label: 'Posts',
+                                value: p['_count'] is Map
+                                    ? p['_count']['posts']
+                                    : 0,
+                              ),
+                              _PublicStat(
+                                label: 'Followers',
+                                value: p['_count'] is Map
+                                    ? p['_count']['followers']
+                                    : 0,
+                              ),
+                              _PublicStat(
+                                label: 'Following',
+                                value: p['_count'] is Map
+                                    ? p['_count']['following']
+                                    : 0,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        name,
+                        style: const TextStyle(
+                          color: ink,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w900,
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: busy ? null : () => message(name),
-                        icon: const Icon(Icons.lock_outline),
-                        label: const Text('Message'),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '@${p['username'] ?? ''}',
+                        style: const TextStyle(color: Color(0xFF667085)),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        (p['bio'] ?? 'A member of the FixMyIndia community.')
+                            .toString(),
+                        style: const TextStyle(color: Color(0xFF667085)),
                       ),
                     ),
                   ],
-                );
-              },
-            ),
-          ],
-        );
-      },
+                ),
+              ),
+              const SizedBox(height: 14),
+              const SizedBox(height: 22),
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Community reports',
+                  style: TextStyle(
+                    color: ink,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              FutureBuilder<List<dynamic>>(
+                future: posts,
+                builder: (context, reportSnapshot) {
+                  if (reportSnapshot.connectionState == ConnectionState.waiting)
+                    return const Padding(
+                      padding: EdgeInsets.all(20),
+                      child: Center(
+                        child: CircularProgressIndicator(color: green),
+                      ),
+                    );
+                  if (reportSnapshot.hasError)
+                    return Text(
+                      'Could not load reports: ${reportSnapshot.error}',
+                    );
+                  final rows = reportSnapshot.data ?? [];
+                  if (rows.isEmpty)
+                    return const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 18),
+                      child: Text('No public reports yet.'),
+                    );
+                  return Column(
+                    children: rows.whereType<Map>().map((row) {
+                      final report = Map<String, dynamic>.from(row);
+                      return IssueCard(
+                        post: report,
+                        onOpen: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                ReportDetailScreen(initialPost: report),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  );
+                },
+              ),
+              FutureBuilder<List<dynamic>>(
+                future: following,
+                builder: (context, f) {
+                  final isFollowing = (f.data ?? []).whereType<Map>().any(
+                    (row) => row['id'] == widget.userId,
+                  );
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: busy
+                              ? null
+                              : () => toggleFollow(isFollowing),
+                          icon: Icon(
+                            isFollowing
+                                ? Icons.person_remove_outlined
+                                : Icons.person_add_alt_1,
+                          ),
+                          label: Text(isFollowing ? 'Following' : 'Follow'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: busy ? null : () => message(name),
+                          icon: const Icon(Icons.lock_outline),
+                          label: const Text('Message'),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          );
+        },
+      ),
     ),
   );
 }
@@ -4114,6 +7491,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   late Future<List<dynamic>> me;
   late Future<List<dynamic>> followers;
   late Future<List<dynamic>> following;
+  late Future<List<dynamic>> ownPosts;
   bool _showingCachedProfile = false;
   @override
   void initState() {
@@ -4130,6 +7508,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
     following = api
         .get('/follow/following/me?limit=100&offset=0')
         .then((v) => v is List ? v : <dynamic>[]);
+    ownPosts = _loadOwnPosts();
+  }
+
+  Future<List<dynamic>> _loadOwnPosts() async {
+    final value = await api.get('/users/me');
+    if (value is! Map || value['id'] is! String) return const [];
+    return api.fetchUserPosts(value['id'] as String);
   }
 
   Future<List<dynamic>> _loadProfile() async {
@@ -4148,6 +7533,179 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  ImageProvider? _avatarProvider(dynamic path) {
+    if (path is! String || path.trim().isEmpty) return null;
+    if (path.startsWith('https://')) return NetworkImage(path);
+    return NetworkImage(
+      '${api.apiBaseUrl}${path.startsWith('/') ? path : '/$path'}',
+    );
+  }
+
+  void _showFullAvatar(dynamic path) {
+    final image = _avatarProvider(path);
+    if (image == null) return;
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black54,
+      builder: (dialogContext) => Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 48),
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Align(
+                alignment: Alignment.centerRight,
+                child: IconButton(
+                  tooltip: 'Close photo',
+                  onPressed: () => Navigator.pop(dialogContext),
+                  icon: const Icon(Icons.close, color: ink),
+                ),
+              ),
+              ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxHeight: 390,
+                  maxWidth: 320,
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: InteractiveViewer(
+                    minScale: 0.8,
+                    maxScale: 5,
+                    child: Image(
+                      image: image,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) => const Icon(
+                        Icons.broken_image_outlined,
+                        color: ink,
+                        size: 48,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.pop(dialogContext);
+                      changeAvatar();
+                    },
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Change'),
+                  ),
+                  const SizedBox(width: 12),
+                  TextButton.icon(
+                    onPressed: () async {
+                      Navigator.pop(dialogContext);
+                      await _removeAvatar();
+                    },
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xFFB42318),
+                    ),
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('Remove'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _removeAvatar() async {
+    try {
+      await api.updateProfile({'avatarPath': null});
+      if (!mounted) return;
+      setState(refresh);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Profile photo removed.')));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    }
+  }
+
+  Future<void> changeAvatar() async {
+    final source = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Profile photo',
+                style: TextStyle(
+                  color: ink,
+                  fontSize: 19,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(height: 10),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined, color: green),
+                title: const Text('Choose from gallery'),
+                onTap: () => Navigator.pop(sheetContext, 'gallery'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined, color: green),
+                title: const Text('Take a photo'),
+                onTap: () => Navigator.pop(sheetContext, 'camera'),
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.delete_outline,
+                  color: Color(0xFFB42318),
+                ),
+                title: const Text('Remove photo'),
+                onTap: () => Navigator.pop(sheetContext, 'remove'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || source == null) return;
+    try {
+      if (source == 'remove') {
+        await api.updateProfile({'avatarPath': null});
+      } else {
+        final picked = await ImagePicker().pickImage(
+          source: source == 'camera' ? ImageSource.camera : ImageSource.gallery,
+          imageQuality: 86,
+          maxWidth: 1800,
+          preferredCameraDevice: CameraDevice.front,
+        );
+        if (picked == null) return;
+        final path = await api.uploadPublicImage(
+          File(picked.path),
+          uploadRequestId: const Uuid().v4(),
+        );
+        await api.updateProfile({'avatarPath': path});
+      }
+      if (!mounted) return;
+      setState(refresh);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Profile photo updated.')));
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
   Future<void> editProfile() async {
     try {
       final current = await api.get('/users/me');
@@ -4158,10 +7716,77 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final username = TextEditingController(
         text: (current['username'] ?? '').toString(),
       );
+      final originalUsername = username.text.trim().toLowerCase();
       final bio = TextEditingController(
         text: (current['bio'] ?? '').toString(),
       );
       var visibility = (current['profileVisibility'] ?? 'public').toString();
+      var usernameChecking = false;
+      bool? usernameAvailable = originalUsername.isNotEmpty;
+      String? usernameFeedback = originalUsername.isEmpty
+          ? 'A username is required for every account.'
+          : 'Your current username.';
+      Timer? usernameTimer;
+      var dialogMounted = true;
+      bool dialogContextMounted() => mounted && dialogMounted;
+
+      void checkUsername(String value, StateSetter updateDialog) {
+        usernameTimer?.cancel();
+        final candidate = value.trim().toLowerCase();
+        if (candidate.isEmpty) {
+          updateDialog(() {
+            usernameChecking = false;
+            usernameAvailable = originalUsername.isNotEmpty;
+            usernameFeedback = originalUsername.isEmpty
+                ? 'A username is required for every account.'
+                : 'Your current username.';
+          });
+          return;
+        }
+        if (candidate == originalUsername) {
+          updateDialog(() {
+            usernameChecking = false;
+            usernameAvailable = true;
+            usernameFeedback = 'This is your current username.';
+          });
+          return;
+        }
+        if (!RegExp(r'^[a-z0-9_]{3,20}$').hasMatch(candidate)) {
+          updateDialog(() {
+            usernameChecking = false;
+            usernameAvailable = false;
+            usernameFeedback =
+                'Use 3–20 lowercase letters, numbers or underscores.';
+          });
+          return;
+        }
+        updateDialog(() {
+          usernameChecking = true;
+          usernameAvailable = null;
+          usernameFeedback = 'Checking availability…';
+        });
+        usernameTimer = Timer(const Duration(milliseconds: 400), () async {
+          try {
+            final result = await api.checkUsername(candidate);
+            if (!dialogContextMounted()) return;
+            updateDialog(() {
+              usernameChecking = false;
+              usernameAvailable = result['available'] == true;
+              usernameFeedback = usernameAvailable == true
+                  ? '@$candidate is available'
+                  : '@$candidate is already taken';
+            });
+          } catch (_) {
+            updateDialog(() {
+              usernameChecking = false;
+              usernameAvailable = null;
+              usernameFeedback =
+                  'Could not check now. The server will check when saved.';
+            });
+          }
+        });
+      }
+
       final saved = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => StatefulBuilder(
@@ -4182,7 +7807,47 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   TextField(
                     controller: username,
                     maxLength: 20,
-                    decoration: const InputDecoration(labelText: 'Username'),
+                    autocorrect: false,
+                    textCapitalization: TextCapitalization.none,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(
+                        RegExp(r'[a-zA-Z0-9_]'),
+                      ),
+                    ],
+                    onChanged: (value) => checkUsername(value, updateDialog),
+                    decoration: InputDecoration(
+                      labelText: 'Username',
+                      prefixText: '@',
+                      helperText: usernameFeedback ?? 'Your unique account name. We’ll check it before saving.',
+                      helperStyle: TextStyle(
+                        color: usernameAvailable == false
+                            ? const Color(0xFFB42318)
+                            : usernameAvailable == true
+                            ? green
+                            : const Color(0xFF667085),
+                      ),
+                      suffixIcon: usernameChecking
+                          ? const Padding(
+                              padding: EdgeInsets.all(14),
+                              child: SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                            )
+                          : usernameAvailable == true &&
+                                username.text.trim().toLowerCase() !=
+                                    originalUsername
+                          ? const Icon(Icons.check_circle, color: green)
+                          : usernameAvailable == false
+                          ? const Icon(
+                              Icons.error_outline,
+                              color: Color(0xFFB42318),
+                            )
+                          : null,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   TextField(
@@ -4218,20 +7883,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: () => Navigator.pop(dialogContext, true),
+                onPressed: usernameChecking || usernameAvailable == false
+                    ? null
+                    : () => Navigator.pop(dialogContext, true),
                 child: const Text('Save changes'),
               ),
             ],
           ),
         ),
       );
-      if (saved != true) return;
+      dialogMounted = false;
+      usernameTimer?.cancel();
+      if (saved != true) {
+        displayName.dispose();
+        username.dispose();
+        bio.dispose();
+        return;
+      }
+      final changedUsername =
+          username.text.trim().toLowerCase() != originalUsername;
       await api.updateProfile({
         'displayName': displayName.text.trim(),
-        'username': username.text.trim().toLowerCase(),
+        if (changedUsername) 'username': username.text.trim().toLowerCase(),
         'bio': bio.text.trim(),
         'profileVisibility': visibility,
       });
+      displayName.dispose();
+      username.dispose();
+      bio.dispose();
       if (!mounted) return;
       setState(refresh);
       ScaffoldMessenger.of(context)
@@ -4344,10 +8023,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     child: RefreshIndicator(
       onRefresh: () async {
         setState(refresh);
-        await Future.wait([me, followers, following]);
+        await Future.wait([me, followers, following, ownPosts]);
       },
       child: ListView(
-        padding: const EdgeInsets.all(22),
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
         children: [
           FutureBuilder<List<dynamic>>(
             future: me,
@@ -4357,447 +8037,577 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       snapshot.data!.first is Map
                   ? Map<String, dynamic>.from(snapshot.data!.first as Map)
                   : <String, dynamic>{};
-              if ((profile['role'] ?? '').toString().toLowerCase() != 'admin')
-                return const SizedBox.shrink();
-              return Card(
-                color: const Color(0xFFE5F3EB),
-                child: ListTile(
-                  leading: const Icon(
-                    Icons.admin_panel_settings_outlined,
-                    color: green,
-                  ),
-                  title: const Text(
-                    'Admin operations',
-                    style: TextStyle(color: ink, fontWeight: FontWeight.w800),
-                  ),
-                  subtitle: const Text(
-                    'Manage accounts, roles, jurisdiction and organisations',
-                  ),
-                  trailing: const Icon(Icons.chevron_right, color: green),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const AdminOperationsScreen(),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 10),
-          FutureBuilder<List<dynamic>>(
-            future: me,
-            builder: (context, snapshot) {
-              final profile =
-                  snapshot.data?.isNotEmpty == true &&
-                      snapshot.data!.first is Map
-                  ? Map<String, dynamic>.from(snapshot.data!.first as Map)
-                  : <String, dynamic>{};
-              final role = (profile['role'] ?? '').toString().toLowerCase();
-              if (!['govt', 'admin'].contains(role))
-                return const SizedBox.shrink();
-              return Card(
-                color: const Color(0xFFE5F3EB),
-                child: ListTile(
-                  leading: const Icon(
-                    Icons.account_balance_outlined,
-                    color: green,
-                  ),
-                  title: const Text(
-                    'Government operations',
-                    style: TextStyle(color: ink, fontWeight: FontWeight.w800),
-                  ),
-                  subtitle: const Text(
-                    'Manage cases within your assigned jurisdiction',
-                  ),
-                  trailing: const Icon(Icons.chevron_right, color: green),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const GovernmentOperationsScreen(),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 10),
-          FutureBuilder<List<dynamic>>(
-            future: me,
-            builder: (context, snapshot) {
-              final profile =
-                  snapshot.data?.isNotEmpty == true &&
-                      snapshot.data!.first is Map
-                  ? Map<String, dynamic>.from(snapshot.data!.first as Map)
-                  : <String, dynamic>{};
-              final role = (profile['role'] ?? '').toString().toLowerCase();
-              if (!['support', 'moderator', 'admin'].contains(role))
-                return const SizedBox.shrink();
-              return Card(
-                color: const Color(0xFFE5F3EB),
-                child: ListTile(
-                  leading: const Icon(Icons.headset_mic_outlined, color: green),
-                  title: const Text(
-                    'Support workspace',
-                    style: TextStyle(color: ink, fontWeight: FontWeight.w800),
-                  ),
-                  subtitle: const Text(
-                    'Review tickets, reply and manage status',
-                  ),
-                  trailing: const Icon(Icons.chevron_right, color: green),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const SupportStaffScreen(),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 10),
-          FutureBuilder<List<dynamic>>(
-            future: me,
-            builder: (context, snapshot) {
-              final profile =
-                  snapshot.data?.isNotEmpty == true &&
-                      snapshot.data!.first is Map
-                  ? Map<String, dynamic>.from(snapshot.data!.first as Map)
-                  : <String, dynamic>{};
-              if ((profile['role'] ?? '').toString().toLowerCase() !=
-                  'moderator') {
-                return const SizedBox.shrink();
-              }
-              return Card(
-                color: const Color(0xFFE5F3EB),
-                child: ListTile(
-                  leading: const Icon(Icons.shield_outlined, color: green),
-                  title: const Text(
-                    'Moderation queue',
-                    style: TextStyle(color: ink, fontWeight: FontWeight.w800),
-                  ),
-                  subtitle: const Text(
-                    'Review community reports and take action',
-                  ),
-                  trailing: const Icon(Icons.chevron_right, color: green),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const ModerationScreen()),
-                  ),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 10),
-          FutureBuilder<List<dynamic>>(
-            future: me,
-            builder: (context, snapshot) {
-              final profile =
-                  snapshot.data?.isNotEmpty == true &&
-                      snapshot.data!.first is Map
-                  ? Map<String, dynamic>.from(snapshot.data!.first as Map)
-                  : <String, dynamic>{};
-              final role = (profile['role'] ?? '').toString().toLowerCase();
-              if (!['moderator', 'admin'].contains(role))
-                return const SizedBox.shrink();
-              return Card(
-                color: const Color(0xFFE5F3EB),
-                child: ListTile(
-                  leading: const Icon(Icons.fact_check_outlined, color: green),
-                  title: const Text(
-                    'Government resolution review',
-                    style: TextStyle(color: ink, fontWeight: FontWeight.w800),
-                  ),
-                  subtitle: const Text(
-                    'Inspect private evidence and independently verify reported resolutions',
-                  ),
-                  trailing: const Icon(Icons.chevron_right, color: green),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const GovernmentResolutionReviewScreen(),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 10),
-          FutureBuilder<List<dynamic>>(
-            future: me,
-            builder: (context, snapshot) {
-              final profile =
-                  snapshot.data?.isNotEmpty == true &&
-                      snapshot.data!.first is Map
-                  ? Map<String, dynamic>.from(snapshot.data!.first as Map)
-                  : <String, dynamic>{};
-              final role = (profile['role'] ?? '').toString().toLowerCase();
-              if (!['moderator', 'admin'].contains(role))
-                return const SizedBox.shrink();
-              return Card(
-                color: const Color(0xFFE5F3EB),
-                child: ListTile(
-                  leading: const Icon(Icons.task_alt_outlined, color: green),
-                  title: const Text(
-                    'Initiative outcome review',
-                    style: TextStyle(color: ink, fontWeight: FontWeight.w800),
-                  ),
-                  subtitle: const Text(
-                    'Inspect milestone evidence and review completed outcomes',
-                  ),
-                  trailing: const Icon(Icons.chevron_right, color: green),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const InitiativeOutcomeReviewScreen(),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 10),
-          Card(
-            color: Colors.white,
-            child: ListTile(
-              leading: const Icon(Icons.support_agent, color: green),
-              title: const Text(
-                'Help & support',
-                style: TextStyle(color: ink, fontWeight: FontWeight.w800),
-              ),
-              subtitle: const Text('Create tickets and track replies'),
-              trailing: const Icon(Icons.chevron_right, color: green),
-              onTap: () => Navigator.of(
-                context,
-              ).push(MaterialPageRoute(builder: (_) => const SupportScreen())),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Card(
-            color: const Color(0xFFE5F3EB),
-            child: ListTile(
-              leading: const Icon(Icons.volunteer_activism, color: green),
-              title: const Text(
-                'Community initiatives',
-                style: TextStyle(color: ink, fontWeight: FontWeight.w800),
-              ),
-              subtitle: const Text(
-                'Discover projects and volunteer in your area',
-              ),
-              trailing: const Icon(Icons.chevron_right, color: green),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const InitiativesScreen()),
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Card(
-            color: Colors.white,
-            child: ListTile(
-              leading: const Icon(Icons.mic_none, color: green),
-              title: const Text(
-                'Voice report',
-                style: TextStyle(color: ink, fontWeight: FontWeight.w800),
-              ),
-              subtitle: const Text('Speak an issue and review its transcript'),
-              trailing: const Icon(Icons.chevron_right, color: green),
-              onTap: () async {
-                final result = await Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const VoiceReportScreen()),
-                );
-                if (!mounted || result is! Map) return;
-                final transcript = result['transcript'];
-                final submissionId = result['voiceSubmissionId'];
-                if (transcript is String &&
-                    submissionId is String &&
-                    transcript.trim().isNotEmpty &&
-                    submissionId.isNotEmpty) {
-                  widget.onUseVoiceTranscript(transcript, submissionId);
-                }
-              },
-            ),
-          ),
-          const SizedBox(height: 10),
-          const Text(
-            'Your profile',
-            style: TextStyle(
-              color: ink,
-              fontSize: 26,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-          const SizedBox(height: 18),
-          if (_showingCachedProfile)
-            const Padding(
-              padding: EdgeInsets.only(bottom: 12),
-              child: Text(
-                'Offline view: showing your last synced profile. Profile changes need a connection.',
-                style: TextStyle(color: Color(0xFF667085), fontSize: 12),
-              ),
-            ),
-          FutureBuilder<List<dynamic>>(
-            future: me,
-            builder: (context, s) {
-              final p = s.data?.isNotEmpty == true && s.data!.first is Map
-                  ? Map<String, dynamic>.from(s.data!.first as Map)
-                  : <String, dynamic>{};
-              return Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Row(
-                  children: [
-                    const CircleAvatar(
-                      radius: 30,
-                      backgroundColor: Color(0xFFDDF2E7),
-                      child: Icon(Icons.person, color: green, size: 32),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            (p['displayName'] ?? 'FixMyIndia member')
-                                .toString(),
-                            style: const TextStyle(
-                              color: ink,
-                              fontWeight: FontWeight.w900,
-                              fontSize: 17,
+              final username = (profile['username'] ?? 'profile').toString();
+              final name = (profile['displayName'] ?? 'FixMyIndia member')
+                  .toString();
+              final bio = (profile['bio'] ?? '').toString();
+              final role = (profile['role'] ?? 'user').toString();
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '@$username',
+                          style: const TextStyle(
+                            color: ink,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w900,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Settings',
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => ProfileSettingsScreen(
+                              profile: profile,
+                              onSignOut: widget.onSignOut,
+                              onUseVoiceTranscript: widget.onUseVoiceTranscript,
+                              onEditProfile: editProfile,
+                              onChangeAvatar: changeAvatar,
                             ),
                           ),
-                          Text(
-                            '@${p['username'] ?? 'username'}',
-                            style: const TextStyle(color: Color(0xFF667085)),
+                        ),
+                        icon: const Icon(Icons.settings_outlined, color: ink),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          GestureDetector(
+                            onTap: () => _showFullAvatar(profile['avatarPath']),
+                            child: CircleAvatar(
+                              radius: 34,
+                              backgroundColor: const Color(0xFFDDF2E7),
+                              backgroundImage: _avatarProvider(
+                                profile['avatarPath'],
+                              ),
+                              child:
+                                  _avatarProvider(profile['avatarPath']) == null
+                                  ? const Icon(
+                                      Icons.person,
+                                      color: green,
+                                      size: 36,
+                                    )
+                                  : null,
+                            ),
                           ),
+                        ],
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                          children: [
+                            _InstagramProfileStat(
+                              label: 'Posts',
+                              future: ownPosts,
+                            ),
+                            _InstagramProfileStat(
+                              label: 'Followers',
+                              future: followers,
+                              onTap: () => showPeople('Followers', followers),
+                            ),
+                            _InstagramProfileStat(
+                              label: 'Following',
+                              future: following,
+                              onTap: () => showPeople('Following', following),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    name,
+                    style: const TextStyle(
+                      color: ink,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  if (bio.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        bio,
+                        style: const TextStyle(
+                          color: Color(0xFF475467),
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  if (profile['kyc'] is Map &&
+                      (profile['kyc']['status'] ?? '') == 'verified')
+                    const Padding(
+                      padding: EdgeInsets.only(top: 7),
+                      child: Row(
+                        children: [
+                          Icon(Icons.verified, size: 16, color: green),
+                          SizedBox(width: 5),
                           Text(
-                            (p['bio'] ??
-                                    'Your voice can move your neighbourhood forward.')
-                                .toString(),
-                            style: const TextStyle(
-                              color: Color(0xFF667085),
+                            'Identity verified',
+                            style: TextStyle(
+                              color: green,
                               fontSize: 12,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ],
                       ),
                     ),
-                  ],
-                ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: editProfile,
+                          child: const Text('Edit profile'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => ProfileSettingsScreen(
+                                profile: profile,
+                                onSignOut: widget.onSignOut,
+                                onUseVoiceTranscript:
+                                    widget.onUseVoiceTranscript,
+                                onEditProfile: editProfile,
+                                onChangeAvatar: changeAvatar,
+                              ),
+                            ),
+                          ),
+                          child: const Text('Settings'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  const Divider(height: 1),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Posts',
+                          style: TextStyle(
+                            color: ink,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 18,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        role == 'user'
+                            ? 'Community activity'
+                            : role.toUpperCase(),
+                        style: const TextStyle(
+                          color: Color(0xFF667085),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                ],
               );
             },
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _ProfileCount(
-                  label: 'Followers',
-                  future: followers,
-                  onTap: () => showPeople('Followers', followers),
+          FutureBuilder<List<dynamic>>(
+            future: ownPosts,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Padding(
+                  padding: EdgeInsets.all(36),
+                  child: Center(child: CircularProgressIndicator(color: green)),
+                );
+              }
+              if (snapshot.hasError) {
+                return MessageState(
+                  icon: Icons.cloud_off_outlined,
+                  title: 'Posts unavailable',
+                  message: snapshot.error.toString(),
+                );
+              }
+              final items = snapshot.data ?? const [];
+              if (items.isEmpty) {
+                return const Padding(
+                  padding: EdgeInsets.only(top: 42),
+                  child: MessageState(
+                    icon: Icons.grid_on_outlined,
+                    title: 'No posts yet',
+                    message: 'Your community reports will appear here.',
+                  ),
+                );
+              }
+              return GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: items.length,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  crossAxisSpacing: 3,
+                  mainAxisSpacing: 3,
+                  childAspectRatio: 1,
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _ProfileCount(
-                  label: 'Following',
-                  future: following,
-                  onTap: () => showPeople('Following', following),
-                ),
-              ),
-            ],
+                itemBuilder: (context, index) {
+                  final post = items[index] is Map
+                      ? Map<String, dynamic>.from(items[index] as Map)
+                      : <String, dynamic>{};
+                  final imagePath = (post['imageUrl'] ?? '').toString();
+                  return GestureDetector(
+                    onTap: post['id'] is! String
+                        ? null
+                        : () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  ReportDetailScreen(initialPost: post),
+                            ),
+                          ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (imagePath.isNotEmpty)
+                          Image.network(
+                            api.apiBaseUrl +
+                                (imagePath.startsWith('/')
+                                    ? imagePath
+                                    : '/$imagePath'),
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => const ColoredBox(
+                              color: Color(0xFFE5F3EB),
+                              child: Icon(
+                                Icons.campaign_outlined,
+                                color: green,
+                              ),
+                            ),
+                          )
+                        else
+                          const ColoredBox(
+                            color: Color(0xFFE5F3EB),
+                            child: Icon(Icons.campaign_outlined, color: green),
+                          ),
+                        Positioned(
+                          right: 4,
+                          bottom: 4,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black54,
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Text(
+                              (post['category'] ?? 'Issue').toString(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              );
+            },
           ),
-          const SizedBox(height: 14),
-          Card(
-            color: Colors.white,
-            child: ListTile(
-              leading: const Icon(Icons.edit_outlined, color: green),
-              title: const Text('Edit profile'),
-              subtitle: const Text(
-                'Update your name, username, bio and visibility.',
+          if (_showingCachedProfile)
+            const Padding(
+              padding: EdgeInsets.only(top: 14),
+              child: Text(
+                'Offline view: showing your last synced profile.',
+                style: TextStyle(color: Color(0xFF667085), fontSize: 12),
               ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: editProfile,
             ),
-          ),
-          Card(
-            color: Colors.white,
-            child: ListTile(
-              leading: const Icon(Icons.verified_user_outlined, color: green),
-              title: const Text('Identity verification / KYC'),
-              subtitle: const Text('Start verification or check your status.'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.of(context)
-                  .push(MaterialPageRoute(builder: (_) => const KycScreen())),
-            ),
-          ),
-          Card(
-            color: Colors.white,
-            child: ListTile(
-              leading: const Icon(Icons.privacy_tip_outlined, color: green),
-              title: const Text('Privacy and account settings'),
-              subtitle: const Text('Manage your profile and privacy.'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => const PrivacySettingsScreen(),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 18),
-          OutlinedButton.icon(
-            onPressed: widget.onSignOut,
-            icon: const Icon(Icons.logout_rounded),
-            label: const Text('Sign out'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: ink,
-              minimumSize: const Size.fromHeight(52),
-              side: const BorderSide(color: Color(0xFFDCE6DF)),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(15),
-              ),
-            ),
-          ),
         ],
       ),
     ),
   );
 }
 
-class _ProfileCount extends StatelessWidget {
-  const _ProfileCount({
+class ProfileSettingsScreen extends StatelessWidget {
+  const ProfileSettingsScreen({
+    super.key,
+    required this.profile,
+    required this.onSignOut,
+    required this.onUseVoiceTranscript,
+    required this.onEditProfile,
+    required this.onChangeAvatar,
+  });
+
+  final Map<String, dynamic> profile;
+  final Future<void> Function() onSignOut;
+  final void Function(String transcript, String submissionId)
+  onUseVoiceTranscript;
+  final VoidCallback onEditProfile;
+  final VoidCallback onChangeAvatar;
+
+  @override
+  Widget build(BuildContext context) {
+    final role = (profile['role'] ?? 'user').toString().toLowerCase();
+    Widget item(
+      IconData icon,
+      String title,
+      String subtitle,
+      VoidCallback onTap,
+    ) => ListTile(
+      leading: Icon(icon, color: green),
+      title: Text(
+        title,
+        style: const TextStyle(color: ink, fontWeight: FontWeight.w700),
+      ),
+      subtitle: Text(subtitle),
+      trailing: const Icon(Icons.chevron_right, color: green),
+      onTap: onTap,
+    );
+
+    Future<void> openVoiceReport() async {
+      final result = await Navigator.of(context)
+          .push(MaterialPageRoute(builder: (_) => const VoiceReportScreen()));
+      if (!context.mounted || result is! Map) return;
+      final transcript = result['transcript'];
+      final submissionId = result['voiceSubmissionId'];
+      if (transcript is String &&
+          submissionId is String &&
+          transcript.trim().isNotEmpty &&
+          submissionId.isNotEmpty) {
+        onUseVoiceTranscript(transcript, submissionId);
+        Navigator.of(context).pop();
+      }
+    }
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListView(
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(18, 18, 18, 8),
+            child: Text(
+              'Account',
+              style: TextStyle(color: ink, fontWeight: FontWeight.w900),
+            ),
+          ),
+          item(
+            Icons.edit_outlined,
+            'Edit profile',
+            'Name, username and bio',
+            () {
+              Navigator.of(context).pop();
+              onEditProfile();
+            },
+          ),
+          item(
+            Icons.camera_alt_outlined,
+            'Change profile photo',
+            'Choose a photo or take a new one',
+            () {
+              Navigator.of(context).pop();
+              onChangeAvatar();
+            },
+          ),
+          item(
+            Icons.verified_user_outlined,
+            'Identity verification / KYC',
+            'Verification status and documents',
+            () {
+              Navigator.of(context)
+                  .push(MaterialPageRoute(builder: (_) => const KycScreen()));
+            },
+          ),
+          item(
+            Icons.privacy_tip_outlined,
+            'Privacy and account settings',
+            'Profile visibility and account controls',
+            () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const PrivacySettingsScreen(),
+                ),
+              );
+            },
+          ),
+          const Divider(),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(18, 14, 18, 8),
+            child: Text(
+              'Explore and create',
+              style: TextStyle(color: ink, fontWeight: FontWeight.w900),
+            ),
+          ),
+          item(
+            Icons.tune_outlined,
+            'Map operations',
+            'Inspect reports and map layers',
+            () {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const MapOperationsScreen()),
+              );
+            },
+          ),
+          item(
+            Icons.mic_none,
+            'Voice report',
+            'Speak an issue and review it',
+            openVoiceReport,
+          ),
+          item(
+            Icons.volunteer_activism,
+            'Community initiatives',
+            'Discover projects and volunteer nearby',
+            () {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const InitiativesScreen()),
+              );
+            },
+          ),
+          item(
+            Icons.support_agent,
+            'Help and support',
+            'Create a ticket or track replies',
+            () {
+              Navigator.of(
+                context,
+              ).push(MaterialPageRoute(builder: (_) => const SupportScreen()));
+            },
+          ),
+          if (role == 'admin') ...[
+            const Divider(),
+            item(
+              Icons.admin_panel_settings_outlined,
+              'Admin operations',
+              'Accounts, roles and organisations',
+              () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const AdminOperationsScreen(),
+                  ),
+                );
+              },
+            ),
+          ],
+          if (role == 'govt' || role == 'admin')
+            item(
+              Icons.account_balance_outlined,
+              'Government operations',
+              'Cases in your assigned jurisdiction',
+              () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const GovernmentOperationsScreen(),
+                  ),
+                );
+              },
+            ),
+          if (role == 'support' || role == 'moderator' || role == 'admin')
+            item(
+              Icons.headset_mic_outlined,
+              'Support workspace',
+              'Review tickets and replies',
+              () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const SupportStaffScreen()),
+                );
+              },
+            ),
+          if (role == 'moderator' || role == 'admin')
+            item(
+              Icons.shield_outlined,
+              'Moderation queue',
+              'Review community content',
+              () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const ModerationScreen()),
+                );
+              },
+            ),
+          if (role == 'moderator' || role == 'admin')
+            item(
+              Icons.fact_check_outlined,
+              'Government resolution review',
+              'Inspect reported resolutions',
+              () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const GovernmentResolutionReviewScreen(),
+                  ),
+                );
+              },
+            ),
+          if (role == 'moderator' || role == 'admin')
+            item(
+              Icons.task_alt_outlined,
+              'Initiative outcome review',
+              'Review completed outcomes',
+              () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const InitiativeOutcomeReviewScreen(),
+                  ),
+                );
+              },
+            ),
+          const Divider(),
+          ListTile(
+            leading: const Icon(Icons.logout, color: ink),
+            title: const Text('Sign out'),
+            onTap: () async {
+              Navigator.of(context).pop();
+              await onSignOut();
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InstagramProfileStat extends StatelessWidget {
+  const _InstagramProfileStat({
     required this.label,
     required this.future,
-    required this.onTap,
+    this.onTap,
   });
   final String label;
   final Future<List<dynamic>> future;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
+
   @override
   Widget build(BuildContext context) => FutureBuilder<List<dynamic>>(
     future: future,
-    builder: (context, s) => InkWell(
+    builder: (context, snapshot) => InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Column(
-          children: [
-            Text(
-              s.hasData ? '${s.data!.length}' : '—',
-              style: const TextStyle(
-                color: ink,
-                fontSize: 22,
-                fontWeight: FontWeight.w900,
-              ),
+      child: Column(
+        children: [
+          Text(
+            snapshot.hasData ? '${snapshot.data!.length}' : '—',
+            style: const TextStyle(
+              color: ink,
+              fontWeight: FontWeight.w900,
+              fontSize: 18,
             ),
-            Text(
-              label,
-              style: const TextStyle(color: green, fontWeight: FontWeight.w700),
-            ),
-          ],
-        ),
+          ),
+          Text(label, style: const TextStyle(fontSize: 11)),
+        ],
       ),
     ),
   );
@@ -4878,6 +8688,7 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
             final p = Map<String, dynamic>.from(s.data as Map);
             final isPrivate = p['profileVisibility'] == 'private';
             final anonymous = p['defaultAnonymous'] == true;
+            final mentionPolicy = (p['mentionPolicy'] ?? 'everyone').toString();
             return Column(
               children: [
                 SwitchListTile(
@@ -4892,6 +8703,50 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
                       : (v) => updateSetting({
                           'profileVisibility': v ? 'private' : 'public',
                         }),
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.alternate_email, color: green),
+                  title: const Text(
+                    'Who can mention you?',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    {
+                          'everyone': 'Everyone can mention you in comments and report notes.',
+                          'following':
+                              'Only people you follow can mention you.',
+                          'nobody': 'Nobody can mention you.',
+                        }[mentionPolicy] ??
+                        'Everyone can mention you.',
+                  ),
+                  trailing: DropdownButton<String>(
+                    value:
+                        [
+                          'everyone',
+                          'following',
+                          'nobody',
+                        ].contains(mentionPolicy)
+                        ? mentionPolicy
+                        : 'everyone',
+                    underline: const SizedBox.shrink(),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'everyone',
+                        child: Text('Everyone'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'following',
+                        child: Text('People I follow'),
+                      ),
+                      DropdownMenuItem(value: 'nobody', child: Text('Nobody')),
+                    ],
+                    onChanged: saving
+                        ? null
+                        : (v) {
+                            if (v != null) updateSetting({'mentionPolicy': v});
+                          },
+                  ),
                 ),
                 SwitchListTile(
                   value: anonymous,
@@ -4964,7 +8819,15 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
 }
 
 class KycScreen extends StatefulWidget {
-  const KycScreen({super.key});
+  const KycScreen({
+    super.key,
+    this.requiredGate = false,
+    this.onStatusChanged,
+    this.onSignOut,
+  });
+  final bool requiredGate;
+  final Future<void> Function()? onStatusChanged;
+  final Future<void> Function()? onSignOut;
   @override
   State<KycScreen> createState() => _KycScreenState();
 }
@@ -4973,12 +8836,12 @@ class _KycScreenState extends State<KycScreen> {
   final name = TextEditingController();
   final number = TextEditingController();
   final appealReason = TextEditingController();
-  final picker = ImagePicker();
   String docType = 'aadhaar';
   File? document;
   Map<String, dynamic>? status;
   bool loading = true;
   bool submitting = false;
+  bool kycDisabled = false;
   String? error;
 
   @override
@@ -4989,6 +8852,18 @@ class _KycScreenState extends State<KycScreen> {
 
   Future<void> _load() async {
     try {
+      final platform = await api.fetchPlatformConfig();
+      final features = platform['features'] is Map
+          ? Map<String, dynamic>.from(platform['features'] as Map)
+          : <String, dynamic>{};
+      if (features['kyc'] == false) {
+        if (mounted)
+          setState(() {
+            kycDisabled = true;
+            loading = false;
+          });
+        return;
+      }
       final value = await api.fetchKyc();
       if (mounted)
         setState(() {
@@ -4996,6 +8871,7 @@ class _KycScreenState extends State<KycScreen> {
           loading = false;
           if (value != null) name.text = (value['fullName'] ?? '').toString();
         });
+      if (value?['status'] == 'verified') await widget.onStatusChanged?.call();
     } catch (e) {
       if (mounted)
         setState(() {
@@ -5065,6 +8941,7 @@ class _KycScreenState extends State<KycScreen> {
           status = result;
           submitting = false;
         });
+      if (result['status'] == 'verified') await widget.onStatusChanged?.call();
     } catch (e) {
       if (mounted)
         setState(() {
@@ -5084,9 +8961,25 @@ class _KycScreenState extends State<KycScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Identity verification')),
+    appBar: AppBar(
+      automaticallyImplyLeading: !widget.requiredGate,
+      title: const Text('Identity verification'),
+      actions: [
+        if (widget.requiredGate && widget.onSignOut != null)
+          TextButton(
+            onPressed: widget.onSignOut,
+            child: const Text('Sign out'),
+          ),
+      ],
+    ),
     body: loading
         ? const Center(child: CircularProgressIndicator(color: green))
+        : kycDisabled
+        ? const MessageState(
+            icon: Icons.pause_circle_outline,
+            title: 'Identity verification is paused',
+            message: 'KYC is temporarily disabled by FixMyIndia. Existing verification records are retained, and you can continue using the platform.',
+          )
         : ListView(
             padding: const EdgeInsets.all(20),
             children: [
@@ -5100,7 +8993,7 @@ class _KycScreenState extends State<KycScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'KYC status: ${(status?['status'] ?? 'not_started').toString().toUpperCase()}',
+                      'KYC status: ${(status?['status'] ?? 'not_started').toString().replaceAll('_', ' ').split(' ').map((word) => word.isEmpty ? word : '${word[0].toUpperCase()}${word.substring(1).toLowerCase()}').join(' ')}',
                       style: const TextStyle(
                         color: ink,
                         fontWeight: FontWeight.w900,
@@ -5157,91 +9050,124 @@ class _KycScreenState extends State<KycScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: 18),
-              const Text(
-                'Verify with an identity document',
-                style: TextStyle(
-                  color: ink,
-                  fontWeight: FontWeight.w900,
-                  fontSize: 18,
-                ),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: docType,
-                decoration: const InputDecoration(labelText: 'Document type'),
-                items: const [
-                  DropdownMenuItem(value: 'aadhaar', child: Text('Aadhaar')),
-                  DropdownMenuItem(value: 'pan', child: Text('PAN card')),
-                  DropdownMenuItem(value: 'dl', child: Text('Driving licence')),
-                  DropdownMenuItem(value: 'voter', child: Text('Voter ID')),
-                  DropdownMenuItem(value: 'passport', child: Text('Passport')),
-                ],
-                onChanged: (v) => setState(() => docType = v ?? 'aadhaar'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: name,
-                decoration: const InputDecoration(
-                  labelText: 'Full name as on document',
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: number,
-                decoration: InputDecoration(
-                  labelText: docType == 'aadhaar'
-                      ? 'Aadhaar number'
-                      : 'Document number',
-                ),
-                keyboardType: docType == 'aadhaar'
-                    ? TextInputType.number
-                    : TextInputType.text,
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: _captureDocument,
-                icon: const Icon(Icons.camera_alt),
-                label: Text(
-                  document == null
-                      ? 'Photograph identity document'
-                      : 'Retake document photo',
-                ),
-              ),
-              if (document != null)
+              if (widget.requiredGate && status?['status'] == 'pending')
                 const Padding(
-                  padding: EdgeInsets.only(top: 8),
+                  padding: EdgeInsets.only(top: 18),
                   child: Text(
-                    'Document photo captured. It will be sent securely for verification.',
-                    style: TextStyle(color: green, fontSize: 12),
+                    'Your documents are under review. FixMyIndia will open when verification is approved.',
+                    style: TextStyle(color: ink, height: 1.45),
                   ),
                 ),
-              if (error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Text(
-                    error!,
-                    style: const TextStyle(color: Colors.red),
+              if (status == null) ...[
+                const SizedBox(height: 18),
+                const Text(
+                  'Verify with an identity document',
+                  style: TextStyle(
+                    color: ink,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 18,
                   ),
                 ),
-              const SizedBox(height: 18),
-              ElevatedButton(
-                onPressed: submitting ? null : _submit,
-                child: Text(
-                  submitting
-                      ? 'Submitting securely…'
-                      : 'Submit for verification',
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: docType,
+                  isExpanded: true,
+                  itemHeight: 52,
+                  menuMaxHeight: 280,
+                  borderRadius: BorderRadius.circular(16),
+                  dropdownColor: Colors.white,
+                  elevation: 8,
+                  style: const TextStyle(
+                    color: ink,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Document type',
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 16,
+                    ),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'aadhaar', child: Text('Aadhaar')),
+                    DropdownMenuItem(value: 'pan', child: Text('PAN card')),
+                    DropdownMenuItem(
+                      value: 'dl',
+                      child: Text('Driving licence'),
+                    ),
+                    DropdownMenuItem(value: 'voter', child: Text('Voter ID')),
+                    DropdownMenuItem(
+                      value: 'passport',
+                      child: Text('Passport'),
+                    ),
+                  ],
+                  onChanged: (v) => setState(() => docType = v ?? 'aadhaar'),
                 ),
-              ),
-              const SizedBox(height: 10),
-              const Text(
-                'Your identity document is submitted to the configured verification provider. Never share your OTP with anyone.',
-                style: TextStyle(
-                  color: Color(0xFF667085),
-                  fontSize: 11,
-                  height: 1.4,
+                const SizedBox(height: 12),
+                TextField(
+                  controller: name,
+                  decoration: const InputDecoration(
+                    labelText: 'Full name as on document',
+                  ),
                 ),
-              ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: number,
+                  decoration: InputDecoration(
+                    labelText: docType == 'aadhaar'
+                        ? 'Aadhaar number'
+                        : 'Document number',
+                  ),
+                  keyboardType: docType == 'aadhaar'
+                      ? TextInputType.number
+                      : TextInputType.text,
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _captureDocument,
+                  icon: const Icon(Icons.camera_alt),
+                  label: Text(
+                    document == null
+                        ? 'Photograph identity document'
+                        : 'Retake document photo',
+                  ),
+                ),
+                if (document != null)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Document photo captured. It will be sent securely for verification.',
+                      style: TextStyle(color: green, fontSize: 12),
+                    ),
+                  ),
+                if (error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text(
+                      error!,
+                      style: const TextStyle(color: Colors.red),
+                    ),
+                  ),
+                const SizedBox(height: 18),
+                ElevatedButton(
+                  onPressed: submitting ? null : _submit,
+                  child: Text(
+                    submitting
+                        ? 'Submitting securely…'
+                        : 'Submit for verification',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'Your identity document is submitted to the configured verification provider. Never share your OTP with anyone.',
+                  style: TextStyle(
+                    color: Color(0xFF667085),
+                    fontSize: 11,
+                    height: 1.4,
+                  ),
+                ),
+              ],
             ],
           ),
   );

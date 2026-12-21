@@ -17,6 +17,12 @@ class ReportDraft {
     this.submissionPending = false,
     this.voiceSubmissionId,
     this.uploadedPublicPath,
+    this.additionalImagePaths = const [],
+    this.uploadedAttachmentPaths = const {},
+    this.attachmentUploadRequestIds = const [],
+    this.evidenceMetadata = const [],
+    this.incidentAddress = '',
+    this.locationSource = 'gps_captured',
   });
 
   final String category;
@@ -31,6 +37,12 @@ class ReportDraft {
   final bool submissionPending;
   final String? voiceSubmissionId;
   final String? uploadedPublicPath;
+  final List<String> additionalImagePaths;
+  final Map<String, String> uploadedAttachmentPaths;
+  final List<String> attachmentUploadRequestIds;
+  final List<Map<String, dynamic>> evidenceMetadata;
+  final String incidentAddress;
+  final String locationSource;
 
   Map<String, dynamic> toJson() => {
     'version': 1,
@@ -46,6 +58,12 @@ class ReportDraft {
     'submissionPending': submissionPending,
     if (voiceSubmissionId != null) 'voiceSubmissionId': voiceSubmissionId,
     if (uploadedPublicPath != null) 'uploadedPublicPath': uploadedPublicPath,
+    'additionalImagePaths': additionalImagePaths,
+    'uploadedAttachmentPaths': uploadedAttachmentPaths,
+    'attachmentUploadRequestIds': attachmentUploadRequestIds,
+    'evidenceMetadata': evidenceMetadata,
+    'incidentAddress': incidentAddress,
+    'locationSource': locationSource,
   };
 }
 
@@ -80,6 +98,12 @@ class ReportDraftStore {
     bool submissionPending = false,
     String? voiceSubmissionId,
     String? uploadedPublicPath,
+    List<File> additionalImages = const [],
+    Map<String, String> uploadedAttachmentPaths = const {},
+    List<String> attachmentUploadRequestIds = const [],
+    List<Map<String, dynamic>> evidenceMetadata = const [],
+    String incidentAddress = '',
+    String locationSource = 'gps_captured',
   }) async {
     final bytes = await image.length();
     if (bytes <= 0 || bytes > maxDraftBytes) {
@@ -94,6 +118,45 @@ class ReportDraftStore {
     if (await imageTarget.exists()) await imageTarget.delete();
     await imageTemp.rename(imageTarget.path);
 
+    if (attachmentUploadRequestIds.isNotEmpty &&
+        attachmentUploadRequestIds.length != additionalImages.length) {
+      throw const FileSystemException(
+        'Attachment upload identities must match the photo count.',
+      );
+    }
+    if (additionalImages.length > 7) {
+      throw const FileSystemException('A report can contain at most 8 photos.');
+    }
+    if (evidenceMetadata.isNotEmpty &&
+        evidenceMetadata.length != additionalImages.length + 1) {
+      throw const FileSystemException(
+        'Evidence metadata must match the primary and additional photos.',
+      );
+    }
+    if (!const {
+      'gps_captured',
+      'user_corrected_address',
+      'map_selected',
+    }.contains(locationSource)) {
+      throw const FileSystemException('Invalid incident location source.');
+    }
+    final attachmentDir = Directory('${root.path}/attachments');
+    if (await attachmentDir.exists())
+      await attachmentDir.delete(recursive: true);
+    await attachmentDir.create(recursive: true);
+    final copiedAttachmentPaths = <String>[];
+    for (var i = 0; i < additionalImages.length; i++) {
+      final source = additionalImages[i];
+      final size = await source.length();
+      if (size <= 0 || size > maxDraftBytes) {
+        throw const FileSystemException(
+          'An additional report photo is too large.',
+        );
+      }
+      final target = File('${attachmentDir.path}/evidence_$i.jpg');
+      await target.writeAsBytes(await source.readAsBytes(), flush: true);
+      copiedAttachmentPaths.add(target.path);
+    }
     final draft = ReportDraft(
       category: category,
       description: description,
@@ -107,6 +170,17 @@ class ReportDraftStore {
       submissionPending: submissionPending,
       voiceSubmissionId: voiceSubmissionId,
       uploadedPublicPath: uploadedPublicPath,
+      additionalImagePaths: copiedAttachmentPaths,
+      uploadedAttachmentPaths: {
+        for (var i = 0; i < additionalImages.length; i++)
+          if (uploadedAttachmentPaths.containsKey(additionalImages[i].path))
+            copiedAttachmentPaths[i]:
+                uploadedAttachmentPaths[additionalImages[i].path]!,
+      },
+      attachmentUploadRequestIds: attachmentUploadRequestIds,
+      evidenceMetadata: evidenceMetadata,
+      incidentAddress: incidentAddress,
+      locationSource: locationSource,
     );
     final metadata = await _metadataFile();
     final temp = File('${metadata.path}.tmp');
@@ -137,6 +211,45 @@ class ReportDraftStore {
           await image.length() > maxDraftBytes) {
         return null;
       }
+      final attachmentPaths = decoded['additionalImagePaths'] is List
+          ? (decoded['additionalImagePaths'] as List)
+                .whereType<String>()
+                .toList()
+          : <String>[];
+      if (attachmentPaths.length > 7) return null;
+      final evidence = decoded['evidenceMetadata'];
+      if (evidence is List &&
+          evidence.isNotEmpty &&
+          evidence.length != attachmentPaths.length + 1)
+        return null;
+      final uploadIds = decoded['attachmentUploadRequestIds'];
+      if (uploadIds is List &&
+          uploadIds.isNotEmpty &&
+          uploadIds.length != attachmentPaths.length)
+        return null;
+      final source = decoded['locationSource'];
+      if (source is String &&
+          !const {
+            'gps_captured',
+            'user_corrected_address',
+            'map_selected',
+          }.contains(source))
+        return null;
+      for (final path in attachmentPaths) {
+        if (!path.startsWith('${(await _root()).path}/attachments/'))
+          return null;
+        final attachment = File(path);
+        if (!await attachment.exists() ||
+            await attachment.length() <= 0 ||
+            await attachment.length() > maxDraftBytes)
+          return null;
+      }
+      final uploaded = <String, String>{};
+      if (decoded['uploadedAttachmentPaths'] is Map) {
+        (decoded['uploadedAttachmentPaths'] as Map).forEach((key, value) {
+          if (key is String && value is String) uploaded[key] = value;
+        });
+      }
       return ReportDraft(
         category: decoded['category'] is String
             ? decoded['category'] as String
@@ -162,6 +275,28 @@ class ReportDraftStore {
         voiceSubmissionId: decoded['voiceSubmissionId'] is String
             ? decoded['voiceSubmissionId'] as String
             : null,
+        additionalImagePaths: attachmentPaths,
+        uploadedAttachmentPaths: uploaded,
+        attachmentUploadRequestIds:
+            decoded['attachmentUploadRequestIds'] is List
+            ? (decoded['attachmentUploadRequestIds'] as List)
+                  .whereType<String>()
+                  .take(7)
+                  .toList()
+            : const [],
+        evidenceMetadata: decoded['evidenceMetadata'] is List
+            ? (decoded['evidenceMetadata'] as List)
+                  .whereType<Map>()
+                  .map((item) => Map<String, dynamic>.from(item))
+                  .take(8)
+                  .toList()
+            : const [],
+        incidentAddress: decoded['incidentAddress'] is String
+            ? decoded['incidentAddress'] as String
+            : '',
+        locationSource: decoded['locationSource'] is String
+            ? decoded['locationSource'] as String
+            : 'gps_captured',
       );
     } catch (_) {
       return null;
