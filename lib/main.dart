@@ -2760,19 +2760,33 @@ class _ReportDetailScreenState extends State<ReportDetailScreen>
                   final comment = item is Map
                       ? Map<String, dynamic>.from(item)
                       : <String, dynamic>{};
-                  final author = comment['user'] is Map
-                      ? ((comment['user']['displayName'] ??
-                                comment['user']['username'] ??
+                  final commentUser = comment['user'];
+                  final author = commentUser is Map
+                      ? ((commentUser['displayName'] ??
+                                commentUser['username'] ??
                                 'Community member')
                             .toString())
                       : 'Community member';
+                  final avatarPath = commentUser is Map
+                      ? (commentUser['avatarPath'] ?? '').toString()
+                      : '';
+                  final avatarUrl = avatarPath.isEmpty
+                      ? null
+                      : (avatarPath.startsWith('http')
+                            ? avatarPath
+                            : '${api.apiBaseUrl}${avatarPath.startsWith('/') ? avatarPath : '/$avatarPath'}');
                   return Card(
                     color: Colors.white,
                     elevation: 0,
                     child: ListTile(
-                      leading: const CircleAvatar(
-                        backgroundColor: Color(0xFFE6F4EC),
-                        child: Icon(Icons.person_outline, color: green),
+                      leading: CircleAvatar(
+                        backgroundColor: const Color(0xFFE6F4EC),
+                        backgroundImage: avatarUrl == null
+                            ? null
+                            : NetworkImage(avatarUrl),
+                        child: avatarUrl == null
+                            ? const Icon(Icons.person_outline, color: green)
+                            : null,
                       ),
                       title: Text(
                         author,
@@ -6104,6 +6118,14 @@ class _CommentsSheetState extends State<CommentsSheet>
                                     ? (replyUser['displayName'] ??
                                           replyUser['username'])
                                     : 'Neighbour';
+                                final replyAvatarPath = replyUser is Map
+                                    ? (replyUser['avatarPath'] ?? '').toString()
+                                    : '';
+                                final replyAvatarUrl = replyAvatarPath.isEmpty
+                                    ? null
+                                    : (replyAvatarPath.startsWith('http')
+                                          ? replyAvatarPath
+                                          : '${api.apiBaseUrl}${replyAvatarPath.startsWith('/') ? replyAvatarPath : '/$replyAvatarPath'}');
                                 return Padding(
                                   padding: const EdgeInsets.only(
                                     left: 54,
@@ -6114,12 +6136,17 @@ class _CommentsSheetState extends State<CommentsSheet>
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      const Icon(
-                                        Icons.subdirectory_arrow_right,
-                                        size: 18,
-                                        color: green,
+                                      CircleAvatar(
+                                        radius: 15,
+                                        backgroundColor: const Color(0xFFE6F4EC),
+                                        backgroundImage: replyAvatarUrl == null
+                                            ? null
+                                            : NetworkImage(replyAvatarUrl),
+                                        child: replyAvatarUrl == null
+                                            ? const Icon(Icons.person_outline, size: 17, color: green)
+                                            : null,
                                       ),
-                                      const SizedBox(width: 6),
+                                      const SizedBox(width: 8),
                                       Expanded(
                                         child: Column(
                                           crossAxisAlignment:
