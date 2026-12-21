@@ -5567,6 +5567,146 @@ class _CommentsSheetState extends State<CommentsSheet>
     });
   }
 
+  Future<void> _openMentionProfile(String username) async {
+    try {
+      final result = await api.get(
+        '/users/search?q=${Uri.encodeQueryComponent(username)}&limit=10&offset=0',
+      );
+      if (!mounted || result is! List) return;
+      final matches = result.whereType<Map>().map(
+        (e) => Map<String, dynamic>.from(e),
+      );
+      final match = matches
+          .where(
+            (u) =>
+                (u['username'] ?? '').toString().toLowerCase() ==
+                username.toLowerCase(),
+          )
+          .firstOrNull;
+      final id = match?['id']?.toString();
+      if (id == null || id.isEmpty) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => PublicProfileScreen(userId: id)),
+      );
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open this profile.')),
+        );
+    }
+  }
+
+  Widget _mentionText(String value, {TextStyle? style}) {
+    final spans = <InlineSpan>[];
+    final pattern = RegExp(r'@([a-zA-Z0-9_]{3,20})');
+    var start = 0;
+    for (final match in pattern.allMatches(value)) {
+      if (match.start > start)
+        spans.add(TextSpan(text: value.substring(start, match.start)));
+      final username = match.group(1)!;
+      spans.add(
+        WidgetSpan(
+          alignment: PlaceholderAlignment.baseline,
+          baseline: TextBaseline.alphabetic,
+          child: GestureDetector(
+            onTap: () => _openMentionProfile(username),
+            child: Text(
+              '@$username',
+              style: (style ?? const TextStyle()).copyWith(
+                color: green,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ),
+      );
+      start = match.end;
+    }
+    if (start < value.length) spans.add(TextSpan(text: value.substring(start)));
+    return RichText(
+      text: TextSpan(
+        style: style ?? DefaultTextStyle.of(context).style,
+        children: spans,
+      ),
+    );
+  }
+
+  Future<void> _showEmojiPicker() async {
+    const emojis = [
+      '😀',
+      '😃',
+      '😄',
+      '😁',
+      '😆',
+      '😂',
+      '🤣',
+      '😊',
+      '😍',
+      '🥰',
+      '😘',
+      '😎',
+      '😭',
+      '😢',
+      '😡',
+      '🤔',
+      '🙄',
+      '😮',
+      '🙏',
+      '👏',
+      '👍',
+      '👎',
+      '❤️',
+      '🔥',
+      '🎉',
+      '💯',
+      '✨',
+      '🌱',
+      '🇮🇳',
+      '🏠',
+      '🚧',
+      '🆘',
+      '💪',
+      '🤝',
+      '🫡',
+      '🙂',
+    ];
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: emojis
+                .map(
+                  (emoji) => InkWell(
+                    onTap: () => Navigator.pop(sheetContext, emoji),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Text(emoji, style: const TextStyle(fontSize: 27)),
+                    ),
+                  ),
+                )
+                .toList(),
+          ),
+        ),
+      ),
+    );
+    if (selected == null || !mounted) return;
+    final selection = text.selection;
+    final cursor = selection.isValid
+        ? selection.baseOffset.clamp(0, text.text.length)
+        : text.text.length;
+    final updated = text.text.replaceRange(cursor, cursor, selected);
+    text.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(offset: cursor + selected.length),
+    );
+  }
+
   void _insertMention(Map<String, dynamic> user) {
     final username = user['username']?.toString();
     if (username == null || username.isEmpty) return;
@@ -5772,7 +5912,9 @@ class _CommentsSheetState extends State<CommentsSheet>
                                           ?.toString() ??
                                       'Neighbour',
                                 ),
-                                subtitle: Text((c['text'] ?? '').toString()),
+                                subtitle: _mentionText(
+                                  (c['text'] ?? '').toString(),
+                                ),
                               ),
                               Padding(
                                 padding: const EdgeInsets.only(
@@ -5869,13 +6011,29 @@ class _CommentsSheetState extends State<CommentsSheet>
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                            Text(
-                                              replyName.toString(),
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w700,
+                                            InkWell(
+                                              onTap:
+                                                  replyUser is Map &&
+                                                      replyUser['id'] != null
+                                                  ? () => Navigator.of(context).push(
+                                                      MaterialPageRoute(
+                                                        builder: (_) =>
+                                                            PublicProfileScreen(
+                                                              userId:
+                                                                  replyUser['id']
+                                                                      .toString(),
+                                                            ),
+                                                      ),
+                                                    )
+                                                  : null,
+                                              child: Text(
+                                                replyName.toString(),
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                ),
                                               ),
                                             ),
-                                            Text(
+                                            _mentionText(
                                               (reply['text'] ?? '').toString(),
                                             ),
                                             InkWell(
@@ -5996,6 +6154,14 @@ class _CommentsSheetState extends State<CommentsSheet>
                             vertical: 15,
                           ),
                         ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Add emoji',
+                      onPressed: sending ? null : _showEmojiPicker,
+                      icon: const Icon(
+                        Icons.emoji_emotions_outlined,
+                        color: green,
                       ),
                     ),
                     IconButton(
