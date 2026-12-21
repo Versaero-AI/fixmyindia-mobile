@@ -15,6 +15,7 @@ class _PlatformSettingsScreenState extends State<PlatformSettingsScreen> {
   final _costPaise = TextEditingController();
   Map<String, dynamic> _usage = {};
   Map<String, dynamic> _settings = {};
+  Map<String, List<String>> _workspaces = {};
   bool _loading = true;
   bool _saving = false;
   String? _error;
@@ -48,17 +49,31 @@ class _PlatformSettingsScreenState extends State<PlatformSettingsScreen> {
 
   Future<void> _load() async {
     try {
-      final results = await Future.wait([
-        api.get('/admin/platform-settings'),
-        api.get('/admin/provider-usage'),
-      ]);
-      final value = results[0];
-      final usage = results[1];
+      // Workspace and platform controls must remain usable even when the
+      // optional provider-usage endpoint is temporarily unavailable.
+      final value = await api.get('/admin/platform-settings');
+      dynamic usage;
+      try {
+        usage = await api.get('/admin/provider-usage');
+      } catch (_) {
+        usage = null;
+      }
       if (!mounted) return;
       setState(() {
         _settings = value is Map
             ? Map<String, dynamic>.from(value)
             : <String, dynamic>{};
+        final rawWorkspaces = _settings['workspaces'];
+        _workspaces = rawWorkspaces is Map
+            ? rawWorkspaces.map(
+                (key, value) => MapEntry(
+                  key.toString(),
+                  value is List
+                      ? value.whereType<String>().toList()
+                      : <String>[],
+                ),
+              )
+            : <String, List<String>>{};
         _usage = usage is Map
             ? Map<String, dynamic>.from(usage)
             : <String, dynamic>{};
@@ -117,6 +132,80 @@ class _PlatformSettingsScreenState extends State<PlatformSettingsScreen> {
       subtitle: Text(subtitle),
       activeThumbColor: const Color(0xFF16845B),
       contentPadding: EdgeInsets.zero,
+    );
+  }
+
+  Future<void> _setWorkspaceModule(
+    String role,
+    String module,
+    bool enabled,
+  ) async {
+    final next = <String, List<String>>{
+      for (final entry in _workspaces.entries)
+        entry.key: List<String>.from(entry.value),
+    };
+    final modules = next[role] ?? <String>[];
+    if (enabled && !modules.contains(module)) modules.add(module);
+    if (!enabled) modules.remove(module);
+    next[role] = modules;
+    await _update({
+      'workspaceConfig': next,
+    }, success: 'Workspace permissions updated.');
+  }
+
+  Widget _workspaceControls() {
+    const roles = <String, String>{
+      'citizen': 'Citizen workspace',
+      'moderator': 'Moderator workspace',
+      'admin': 'Admin workspace',
+      'govt': 'Government workspace',
+      'support': 'Support workspace',
+    };
+    const modules = <String, String>{
+      'feed': 'Community feed',
+      'map': 'Map operations',
+      'voice_report': 'Voice reports',
+      'initiatives': 'Community initiatives',
+      'support': 'Citizen support',
+      'moderation': 'Moderation queue',
+      'government_review': 'Government resolution review',
+      'initiative_review': 'Initiative outcome review',
+      'support_staff': 'Support staff workspace',
+      'admin': 'Admin operations',
+      'government': 'Government operations',
+    };
+    if (_workspaces.isEmpty) {
+      return const Text('Workspace configuration is not available.');
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Workspace access',
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Controls which modules appear for each role. API permissions remain enforced by the backend.',
+        ),
+        for (final role in roles.entries) ...[
+          const SizedBox(height: 10),
+          Text(role.value, style: const TextStyle(fontWeight: FontWeight.w800)),
+          for (final module in modules.entries)
+            SwitchListTile.adaptive(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(module.value),
+              value: (_workspaces[role.key] ?? const <String>[]).contains(
+                module.key,
+              ),
+              onChanged: _saving
+                  ? null
+                  : (enabled) =>
+                        _setWorkspaceModule(role.key, module.key, enabled),
+            ),
+        ],
+      ],
     );
   }
 
@@ -264,6 +353,13 @@ class _PlatformSettingsScreenState extends State<PlatformSettingsScreen> {
                   ),
                 ],
               ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: _workspaceControls(),
             ),
           ),
           const SizedBox(height: 14),

@@ -8675,6 +8675,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           MaterialPageRoute(
                             builder: (_) => ProfileSettingsScreen(
                               profile: profile,
+                              platformConfig: api.fetchPlatformConfig(),
                               onSignOut: widget.onSignOut,
                               onUseVoiceTranscript: widget.onUseVoiceTranscript,
                               onEditProfile: editProfile,
@@ -8792,6 +8793,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             MaterialPageRoute(
                               builder: (_) => ProfileSettingsScreen(
                                 profile: profile,
+                                platformConfig: api.fetchPlatformConfig(),
                                 onSignOut: widget.onSignOut,
                                 onUseVoiceTranscript:
                                     widget.onUseVoiceTranscript,
@@ -8960,6 +8962,7 @@ class ProfileSettingsScreen extends StatelessWidget {
   const ProfileSettingsScreen({
     super.key,
     required this.profile,
+    required this.platformConfig,
     required this.onSignOut,
     required this.onUseVoiceTranscript,
     required this.onEditProfile,
@@ -8967,6 +8970,7 @@ class ProfileSettingsScreen extends StatelessWidget {
   });
 
   final Map<String, dynamic> profile;
+  final Future<Map<String, dynamic>> platformConfig;
   final Future<void> Function() onSignOut;
   final void Function(String transcript, String submissionId)
   onUseVoiceTranscript;
@@ -9065,118 +9069,93 @@ class ProfileSettingsScreen extends StatelessWidget {
               style: TextStyle(color: ink, fontWeight: FontWeight.w900),
             ),
           ),
-          item(
-            Icons.tune_outlined,
-            'Map operations',
-            'Inspect reports and map layers',
-            () {
-              Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const MapOperationsScreen()),
+          FutureBuilder<Map<String, dynamic>>(
+            future: platformConfig,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 18),
+                  child: Center(child: CircularProgressIndicator()),
+                );
+              }
+              if (snapshot.hasError) {
+                return const ListTile(
+                  leading: Icon(Icons.cloud_off_outlined),
+                  title: Text('Workspace unavailable'),
+                  subtitle: Text('Check your connection and reopen settings.'),
+                );
+              }
+              final raw = snapshot.data?['workspaces'];
+              final roleKey = role == 'user' ? 'citizen' : role;
+              final modules = raw is Map && raw[roleKey] is List
+                  ? (raw[roleKey] as List).whereType<String>().toSet()
+                  : <String>{};
+              return Column(
+                children: [
+                  if (modules.contains('map'))
+                    item(Icons.tune_outlined, 'Map operations',
+                        'Inspect reports and map layers', () {
+                      Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => const MapOperationsScreen()));
+                    }),
+                  if (modules.contains('voice_report'))
+                    item(Icons.mic_none, 'Voice report',
+                        'Speak an issue and review it', openVoiceReport),
+                  if (modules.contains('initiatives'))
+                    item(Icons.volunteer_activism, 'Community initiatives',
+                        'Discover projects and volunteer nearby', () {
+                      Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => const InitiativesScreen()));
+                    }),
+                  if (modules.contains('support'))
+                    item(Icons.support_agent, 'Help and support',
+                        'Create a ticket or track replies', () {
+                      Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => const SupportScreen()));
+                    }),
+                  if (modules.contains('admin'))
+                    item(Icons.admin_panel_settings_outlined, 'Admin operations',
+                        'Accounts, roles and organisations', () {
+                      Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => const AdminOperationsScreen()));
+                    }),
+                  if (modules.contains('government'))
+                    item(Icons.account_balance_outlined, 'Government operations',
+                        'Cases in your assigned jurisdiction', () {
+                      Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => const GovernmentOperationsScreen()));
+                    }),
+                  if (modules.contains('support_staff'))
+                    item(Icons.headset_mic_outlined, 'Support workspace',
+                        'Review tickets and replies', () {
+                      Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => const SupportStaffScreen()));
+                    }),
+                  if (modules.contains('moderation'))
+                    item(Icons.shield_outlined, 'Moderation queue',
+                        'Review community content', () {
+                      Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => const ModerationScreen()));
+                    }),
+                  if (modules.contains('government_review'))
+                    item(Icons.fact_check_outlined,
+                        'Government resolution review',
+                        'Inspect reported resolutions', () {
+                      Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) =>
+                              const GovernmentResolutionReviewScreen()));
+                    }),
+                  if (modules.contains('initiative_review'))
+                    item(Icons.task_alt_outlined, 'Initiative outcome review',
+                        'Review completed outcomes', () {
+                      Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) =>
+                              const InitiativeOutcomeReviewScreen()));
+                    }),
+                ],
               );
             },
           ),
-          item(
-            Icons.mic_none,
-            'Voice report',
-            'Speak an issue and review it',
-            openVoiceReport,
-          ),
-          item(
-            Icons.volunteer_activism,
-            'Community initiatives',
-            'Discover projects and volunteer nearby',
-            () {
-              Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const InitiativesScreen()),
-              );
-            },
-          ),
-          item(
-            Icons.support_agent,
-            'Help and support',
-            'Create a ticket or track replies',
-            () {
-              Navigator.of(
-                context,
-              ).push(MaterialPageRoute(builder: (_) => const SupportScreen()));
-            },
-          ),
-          if (role == 'admin') ...[
-            const Divider(),
-            item(
-              Icons.admin_panel_settings_outlined,
-              'Admin operations',
-              'Accounts, roles and organisations',
-              () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const AdminOperationsScreen(),
-                  ),
-                );
-              },
-            ),
-          ],
-          if (role == 'govt' || role == 'admin')
-            item(
-              Icons.account_balance_outlined,
-              'Government operations',
-              'Cases in your assigned jurisdiction',
-              () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const GovernmentOperationsScreen(),
-                  ),
-                );
-              },
-            ),
-          if (role == 'support' || role == 'moderator' || role == 'admin')
-            item(
-              Icons.headset_mic_outlined,
-              'Support workspace',
-              'Review tickets and replies',
-              () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const SupportStaffScreen()),
-                );
-              },
-            ),
-          if (role == 'moderator' || role == 'admin')
-            item(
-              Icons.shield_outlined,
-              'Moderation queue',
-              'Review community content',
-              () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const ModerationScreen()),
-                );
-              },
-            ),
-          if (role == 'moderator' || role == 'admin')
-            item(
-              Icons.fact_check_outlined,
-              'Government resolution review',
-              'Inspect reported resolutions',
-              () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const GovernmentResolutionReviewScreen(),
-                  ),
-                );
-              },
-            ),
-          if (role == 'moderator' || role == 'admin')
-            item(
-              Icons.task_alt_outlined,
-              'Initiative outcome review',
-              'Review completed outcomes',
-              () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const InitiativeOutcomeReviewScreen(),
-                  ),
-                );
-              },
-            ),
           const Divider(),
           ListTile(
             leading: const Icon(Icons.logout, color: ink),

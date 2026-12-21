@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -593,5 +594,34 @@ void main() {
 
       expect(ApiService.decodeResponse(response), {'status': 'ok'});
     });
+  });
+
+  testWidgets('profile workspaces render only backend-enabled modules', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ProfileSettingsScreen(
+          profile: {'role': 'govt'},
+          platformConfig: Future.value({
+            'workspaces': {
+              'govt': ['government', 'feed'],
+            },
+          }),
+          onSignOut: () async {},
+          onUseVoiceTranscript: (_, __) {},
+          onEditProfile: () {},
+          onChangeAvatar: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Government operations'), findsOneWidget);
+    expect(find.text('Map operations'), findsNothing);
+    expect(find.text('Voice report'), findsNothing);
+    expect(find.text('Community initiatives'), findsNothing);
+    expect(find.text('Help and support'), findsNothing);
+    expect(find.text('Admin operations'), findsNothing);
   });
 }
