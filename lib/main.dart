@@ -4807,7 +4807,15 @@ class _InboxScreenState extends State<InboxScreen>
                           ? Map<String, dynamic>.from(n['actor'] as Map)
                           : <String, dynamic>{};
                       final actorId = actor['id']?.toString();
-                      final avatar = actor['avatarPath']?.toString();
+                      final avatarPath = actor['avatarPath']?.toString() ?? '';
+                      final avatar = avatarPath.isEmpty
+                          ? null
+                          : (avatarPath.startsWith('http')
+                                ? avatarPath
+                                : api.apiBaseUrl +
+                                      (avatarPath.startsWith('/')
+                                          ? avatarPath
+                                          : '/$avatarPath'));
                       return ListTile(
                         leading: GestureDetector(
                           onTap: actorId == null
