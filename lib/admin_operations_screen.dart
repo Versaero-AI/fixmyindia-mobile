@@ -537,7 +537,7 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen>
                                   ),
                                 ),
                                 Text(
-                                  '${org['district'] ?? ''}, ${org['state'] ?? ''} • ${org['verificationStatus']}',
+                                  '${(org['organizationType'] ?? 'community').toString().replaceAll('_', ' ').toUpperCase()} • ${org['district'] ?? ''}, ${org['state'] ?? ''} • ${org['verificationStatus']}',
                                 ),
                                 Text(
                                   'Owner: ${owner['displayName'] ?? owner['username'] ?? 'Unknown'}',

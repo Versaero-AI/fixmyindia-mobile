@@ -43,6 +43,7 @@ class _OrganizationManagementScreenState
     final messenger = ScaffoldMessenger.of(context);
     final formKey = GlobalKey<FormState>();
     final name = TextEditingController();
+    var organizationType = 'community';
     final description = TextEditingController();
     final state = TextEditingController();
     final district = TextEditingController();
@@ -68,6 +69,48 @@ class _OrganizationManagementScreenState
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       _field(name, 'Organisation name', min: 2, max: 160),
+                      DropdownButtonFormField<String>(
+                        value: organizationType,
+                        decoration: const InputDecoration(
+                          labelText: 'Organisation type',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'ngo',
+                            child: Text('NGO / Non-profit'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'company',
+                            child: Text('Company / Business'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'government',
+                            child: Text('Government department'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'school',
+                            child: Text('School / Educational institution'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'community',
+                            child: Text('Community group'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'other',
+                            child: Text('Other'),
+                          ),
+                        ],
+                        onChanged: sending
+                            ? null
+                            : (value) {
+                                if (value != null)
+                                  setDialogState(
+                                    () => organizationType = value,
+                                  );
+                              },
+                      ),
+                      const SizedBox(height: 10),
                       _field(
                         description,
                         'About the organisation',
@@ -112,7 +155,7 @@ class _OrganizationManagementScreenState
                       ),
                       const SizedBox(height: 8),
                       const Text(
-                        'Your organisation will be reviewed before it can publish initiatives. KYC verification is required to submit.',
+                        'Basic registration is free. Your organisation will be reviewed before it can publish initiatives. Supporting documents may be requested during review.',
                         style: TextStyle(color: Colors.black54, fontSize: 12),
                       ),
                     ],
@@ -151,6 +194,7 @@ class _OrganizationManagementScreenState
                         try {
                           await api.post('/initiatives/organizations', {
                             'name': name.text.trim(),
+                            'organizationType': organizationType,
                             'description': description.text.trim(),
                             'state': state.text.trim(),
                             'district': district.text.trim(),
@@ -312,7 +356,7 @@ class _OrganizationManagementScreenState
                     ),
                     SizedBox(height: 6),
                     Text(
-                      'Register a community organisation and submit it for verification. Verified organisations can publish initiatives.',
+                      'Register an NGO, business, government department, school or community group. Basic registration is free. Verified organisations can publish initiatives.',
                     ),
                   ],
                 ),
@@ -385,6 +429,17 @@ class _OrganizationManagementScreenState
                               Chip(label: Text(role.toUpperCase())),
                           ],
                         ),
+                        Text(
+                          (item['organizationType'] ?? 'community')
+                              .toString()
+                              .replaceAll('_', ' ')
+                              .toUpperCase(),
+                          style: const TextStyle(
+                            color: Colors.black54,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                         if ((item['state'] ?? '').toString().isNotEmpty)
                           Text(
                             '${item['district'] ?? ''}${item['district'] == null ? '' : ', '}${item['state']}',
@@ -398,8 +453,10 @@ class _OrganizationManagementScreenState
                             style: TextStyle(color: Colors.black54),
                           ),
                         if (status == 'rejected')
-                          const Text(
-                            'This submission was not approved. Contact support if you need clarification.',
+                          Text(
+                            (item['verificationNote'] ??
+                                    'This submission was not approved. You can contact support or submit a corrected application.')
+                                .toString(),
                             style: TextStyle(color: Colors.red),
                           ),
                         if (status == 'verified')
