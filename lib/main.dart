@@ -361,6 +361,15 @@ class _AuthGateState extends State<AuthGate> {
           : <String, dynamic>{};
       final enabled = features['kyc'] != false;
       final profile = await api.get('/users/me');
+      // Register this device's E2EE identity as part of authenticated app
+      // startup, not only when the user happens to open a conversation.
+      // Keep this best-effort so a temporary key-service/network failure does
+      // not block the rest of the app; ChatCrypto retries when chat is opened.
+      unawaited(
+        ChatCrypto(api).ensureRegistered().catchError((_) {
+          // Registration is retried on the next authenticated startup/chat open.
+        }),
+      );
       final hasUsername =
           profile is Map &&
           profile['username'] is String &&
@@ -4847,6 +4856,7 @@ class _InboxScreenState extends State<InboxScreen>
           type == 'message_created' ||
           type == 'message_request' ||
           type == 'conversation_updated' ||
+          type == 'message_delivered' ||
           type == 'message_read';
       if (isInboxEvent && mounted) setState(refresh);
     });
