@@ -1829,7 +1829,8 @@ class _FeedScreenState extends State<FeedScreen>
 
   @override
   bool shouldRefreshForRealtimeEvent(Map<String, dynamic> event) =>
-      event['type'] == 'domain_invalidation' && event['domain'] == 'post';
+      event['type'] == 'domain_invalidation' &&
+      (event['domain'] == 'post' || event['domain'] == 'profile');
 
   @override
   void onRealtimeRefresh() {
