@@ -554,6 +554,80 @@ class ApiService {
     }
   }
 
+  /// Upload an FMI-camera MP4 directly to ImageKit, then register it with
+  /// the backend so the report API receives a normal authorised /files path.
+  Future<String> uploadIssueVideo(
+    File video, {
+    required String uploadRequestId,
+    required Map<String, dynamic> evidenceMetadata,
+  }) async {
+    final size = await video.length();
+    if (size <= 0 || size > 50 * 1024 * 1024) {
+      throw const ApiException('Video must be between 1 byte and 50 MB.');
+    }
+    final auth = await get('/storage/imagekit-auth');
+    if (auth is! Map ||
+        [
+          'token',
+          'signature',
+          'publicKey',
+          'expire',
+        ].any((k) => auth[k] == null)) {
+      throw const ApiException('ImageKit upload authorization was incomplete.');
+    }
+    final request = http.MultipartRequest(
+      'POST',
+      Uri.parse('https://upload.imagekit.io/api/v1/files/upload'),
+    );
+    request.fields.addAll({
+      'publicKey': auth['publicKey'].toString(),
+      'token': auth['token'].toString(),
+      'signature': auth['signature'].toString(),
+      'expire': auth['expire'].toString(),
+      'fileName': 'fmi_evidence_${uploadRequestId}.mp4',
+      'folder': '/fmi/reports/videos',
+      'useUniqueFileName': 'true',
+    });
+    request.files.add(
+      await http.MultipartFile.fromPath(
+        'file',
+        video.path,
+        filename: 'evidence.mp4',
+      ),
+    );
+    try {
+      final response = await http.Response.fromStream(await request.send());
+      final uploaded = jsonDecode(response.body);
+      if (response.statusCode < 200 ||
+          response.statusCode >= 300 ||
+          uploaded is! Map ||
+          uploaded['fileId'] is! String) {
+        throw const ApiException(
+          'ImageKit could not accept this video. Please retry.',
+        );
+      }
+      final registered = await post('/storage/imagekit-register', {
+        'fileId': uploaded['fileId'],
+        'uploadRequestId': uploadRequestId,
+        'evidenceMetadata': evidenceMetadata,
+      });
+      if (registered is! Map || registered['path'] is! String) {
+        throw const ApiException(
+          'The server did not register the uploaded video.',
+        );
+      }
+      return registered['path'] as String;
+    } on SocketException {
+      throw const ApiException(
+        'Could not upload video. Check your connection.',
+      );
+    } on http.ClientException {
+      throw const ApiException('Video upload failed. Please try again.');
+    } on FormatException {
+      throw const ApiException('ImageKit returned an invalid upload response.');
+    }
+  }
+
   Future<Map<String, dynamic>?> findIssueSubmission(
     String clientRequestId,
   ) async {

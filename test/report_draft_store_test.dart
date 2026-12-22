@@ -54,6 +54,45 @@ void main() {
     expect(await File(draft.imagePath).exists(), isTrue);
   });
 
+  test(
+    'preserves a recorded video, ImageKit path and GPS metadata in a draft',
+    () async {
+      final video = File('${directory.path}/clip.mp4');
+      await video.writeAsBytes(List<int>.filled(1024, 7));
+      final metadata = {
+        'latitude': 20.2961,
+        'longitude': 85.8245,
+        'gpsAddress': 'Bhubaneswar, Odisha',
+        'capturedAt': '2026-12-22T10:05:00.000Z',
+      };
+      await store.save(
+        category: 'Road damage',
+        description: 'Road flooding',
+        image: image,
+        additionalVideo: video,
+        uploadedVideoPath: '/files/ik_video.mp4',
+        videoUploadRequestId: '00000000-0000-4000-8000-000000000009',
+        videoMetadata: metadata,
+        latitude: 20.2961,
+        longitude: 85.8245,
+        state: 'Odisha',
+        district: 'Khordha',
+        anonymous: true,
+        clientRequestId: '00000000-0000-4000-8000-000000000008',
+      );
+      final draft = await store.load();
+      expect(draft, isNotNull);
+      expect(draft!.uploadedVideoPath, '/files/ik_video.mp4');
+      expect(
+        draft.videoUploadRequestId,
+        '00000000-0000-4000-8000-000000000009',
+      );
+      expect(draft.videoMetadata, metadata);
+      expect(draft.videoPath, endsWith('/attachments/evidence_video.mp4'));
+      expect(await File(draft.videoPath!).length(), 1024);
+    },
+  );
+
   test('ordinary saved drafts are not marked for submission replay', () async {
     await store.save(
       category: 'Water',

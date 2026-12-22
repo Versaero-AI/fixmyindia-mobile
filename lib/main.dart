@@ -6417,11 +6417,13 @@ class _IssueAction extends StatelessWidget {
 class IssueCameraScreen extends StatefulWidget {
   const IssueCameraScreen({
     super.key,
+    this.videoMode = false,
     this.latitude,
     this.longitude,
     this.address = 'GPS location will be attached to this photo.',
   });
 
+  final bool videoMode;
   final double? latitude;
   final double? longitude;
   final String address;
@@ -6437,6 +6439,8 @@ class _IssueCameraScreenState extends State<IssueCameraScreen>
   CameraDescription? selectedCamera;
   bool loading = true;
   bool flashOn = false;
+  bool _recording = false;
+  Timer? _recordingLimit;
   bool _appResumed = true;
   int _cameraGeneration = 0;
   final Set<CameraController> _disposedControllers = {};
@@ -6500,8 +6504,8 @@ class _IssueCameraScreenState extends State<IssueCameraScreen>
       description,
       // Medium is sufficient for issue evidence and opens much faster on
       // mid-range phones while keeping image detail useful for moderation.
-      ResolutionPreset.medium,
-      enableAudio: false,
+      widget.videoMode ? ResolutionPreset.high : ResolutionPreset.medium,
+      enableAudio: widget.videoMode,
       imageFormatGroup: ImageFormatGroup.jpeg,
     );
     controller = next;
@@ -6612,8 +6616,55 @@ class _IssueCameraScreenState extends State<IssueCameraScreen>
     }
   }
 
+  Future<void> _toggleVideoRecording() async {
+    final current = controller;
+    if (current == null || !current.value.isInitialized || loading) return;
+    try {
+      if (!_recording) {
+        await current.prepareForVideoRecording();
+        await current.startVideoRecording();
+        if (!mounted) return;
+        setState(() => _recording = true);
+        _recordingLimit?.cancel();
+        _recordingLimit = Timer(const Duration(seconds: 60), () {
+          if (mounted && _recording) unawaited(_toggleVideoRecording());
+        });
+      } else {
+        _recordingLimit?.cancel();
+        final recorded = await current.stopVideoRecording();
+        if (!mounted) return;
+        setState(() => _recording = false);
+        final file = File(recorded.path);
+        final bytes = await file.length();
+        if (bytes <= 0 || bytes > 50 * 1024 * 1024) {
+          await file.delete().catchError((_) => file);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Video exceeds FMI’s 50 MB evidence limit. Please record a shorter clip.',
+              ),
+            ),
+          );
+          return;
+        }
+        Navigator.of(context).pop(file);
+      }
+    } catch (_) {
+      _recordingLimit?.cancel();
+      if (mounted) setState(() => _recording = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not record video. Check camera and microphone permissions.',
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   void dispose() {
+    _recordingLimit?.cancel();
     _cameraGeneration++;
     WidgetsBinding.instance.removeObserver(this);
     final current = controller;
@@ -6747,8 +6798,10 @@ class _IssueCameraScreenState extends State<IssueCameraScreen>
                           size: 30,
                         ),
                       ),
-                      const Text(
-                        'ISSUE PHOTO',
+                      Text(
+                        widget.videoMode
+                            ? 'ISSUE VIDEO • MAX 60 SEC'
+                            : 'ISSUE PHOTO',
                         style: TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.w900,
@@ -6776,7 +6829,11 @@ class _IssueCameraScreenState extends State<IssueCameraScreen>
                     children: [
                       const SizedBox(width: 48),
                       GestureDetector(
-                        onTap: loading || error != null ? null : _capture,
+                        onTap: loading || error != null
+                            ? null
+                            : (widget.videoMode
+                                  ? _toggleVideoRecording
+                                  : _capture),
                         child: Container(
                           width: 76,
                           height: 76,
@@ -6796,7 +6853,7 @@ class _IssueCameraScreenState extends State<IssueCameraScreen>
                                 shape: BoxShape.circle,
                                 color: loading || error != null
                                     ? Colors.grey
-                                    : Colors.white,
+                                    : (_recording ? Colors.red : Colors.white),
                                 border: Border.all(color: green, width: 3),
                               ),
                             ),
@@ -7923,6 +7980,10 @@ class _ReportScreenState extends State<ReportScreen> {
   String _clientRequestId = '';
   File? image;
   final List<File> _additionalImages = [];
+  File? _issueVideo;
+  String? _uploadedIssueVideoPath;
+  String? _issueVideoUploadRequestId;
+  Map<String, dynamic>? _issueVideoMetadata;
   final Map<String, String> _uploadedAttachmentPaths = {};
   final Map<String, String> _attachmentUploadRequestIds = {};
   String? _uploadedImagePath;
@@ -8000,6 +8061,10 @@ class _ReportScreenState extends State<ReportScreen> {
         evidenceMetadata: _evidenceMetadata,
         incidentAddress: capturedAddress,
         locationSource: locationSource,
+        additionalVideo: _issueVideo,
+        uploadedVideoPath: _uploadedIssueVideoPath,
+        videoUploadRequestId: _issueVideoUploadRequestId,
+        videoMetadata: _issueVideoMetadata,
       );
       if (!mounted) return;
       setState(() {
@@ -8074,6 +8139,10 @@ class _ReportScreenState extends State<ReportScreen> {
             ? draft.clientRequestId
             : _uuid.v4();
         _uploadedImagePath = draft.uploadedPublicPath;
+        _issueVideo = draft.videoPath == null ? null : File(draft.videoPath!);
+        _uploadedIssueVideoPath = draft.uploadedVideoPath;
+        _issueVideoUploadRequestId = draft.videoUploadRequestId;
+        _issueVideoMetadata = draft.videoMetadata;
         _additionalImages
           ..clear()
           ..addAll(draft.additionalImagePaths.map(File.new));
@@ -8164,6 +8233,10 @@ class _ReportScreenState extends State<ReportScreen> {
         capturedState = _lastEvidenceState;
         capturedDistrict = _lastEvidenceDistrict;
         _additionalImages.clear();
+        _issueVideo = null;
+        _uploadedIssueVideoPath = null;
+        _issueVideoUploadRequestId = null;
+        _issueVideoMetadata = null;
         _evidenceMetadata
           ..clear()
           ..add(_currentEvidenceMetadata());
@@ -8172,6 +8245,66 @@ class _ReportScreenState extends State<ReportScreen> {
       if (mounted) setState(() => error = e.message);
     } catch (e) {
       if (mounted) setState(() => error = 'Could not capture the photo: $e');
+    }
+  }
+
+  Future<void> captureIssueVideo() async {
+    if (busy) return;
+    try {
+      final position = await getPosition();
+      final marks = await Geocoding().placemarkFromCoordinates(
+        position.latitude,
+        position.longitude,
+      );
+      final place = marks.isNotEmpty ? marks.first : null;
+      final address =
+          [
+                place?.name,
+                place?.street,
+                place?.subLocality,
+                place?.locality,
+                place?.subAdministrativeArea,
+                place?.administrativeArea,
+                place?.postalCode,
+              ]
+              .whereType<String>()
+              .map((v) => v.trim())
+              .where((v) => v.isNotEmpty)
+              .toSet()
+              .join(', ');
+      if (address.isEmpty)
+        throw const ApiException(
+          'Could not resolve a readable GPS address for this video.',
+        );
+      final file = await Navigator.of(context).push<File>(
+        MaterialPageRoute(
+          builder: (_) => IssueCameraScreen(
+            videoMode: true,
+            latitude: position.latitude,
+            longitude: position.longitude,
+            address: address,
+          ),
+        ),
+      );
+      if (file == null || !mounted) return;
+      final capturedAt = DateTime.now();
+      setState(() {
+        _issueVideo = file;
+        _uploadedIssueVideoPath = null;
+        _issueVideoUploadRequestId = _uuid.v4();
+        _issueVideoMetadata = {
+          'latitude': position.latitude,
+          'longitude': position.longitude,
+          'gpsAddress': address,
+          'capturedAt': capturedAt.toIso8601String(),
+        };
+        error = null;
+      });
+    } on ApiException catch (e) {
+      if (mounted) setState(() => error = e.message);
+    } catch (e) {
+      if (mounted)
+        setState(() => error = 'Could not record evidence video: $e');
     }
   }
 
@@ -8717,6 +8850,10 @@ class _ReportScreenState extends State<ReportScreen> {
         evidenceMetadata: _evidenceMetadata,
         incidentAddress: capturedAddress,
         locationSource: locationSource,
+        additionalVideo: _issueVideo,
+        uploadedVideoPath: _uploadedIssueVideoPath,
+        videoUploadRequestId: _issueVideoUploadRequestId,
+        videoMetadata: _issueVideoMetadata,
       );
       // Resolve an earlier ambiguous attempt before uploading evidence again.
       // This is especially important after restoring a saved draft on restart.
@@ -8732,6 +8869,14 @@ class _ReportScreenState extends State<ReportScreen> {
         uploadRequestId: _clientRequestId,
       );
       final attachmentPaths = <String>[];
+      if (_issueVideo != null) {
+        _uploadedIssueVideoPath ??= await api.uploadIssueVideo(
+          _issueVideo!,
+          uploadRequestId: _issueVideoUploadRequestId ??= _uuid.v4(),
+          evidenceMetadata: _issueVideoMetadata!,
+        );
+        attachmentPaths.add(_uploadedIssueVideoPath!);
+      }
       for (var i = 0; i < _additionalImages.length; i++) {
         final file = _additionalImages[i];
         final attachmentPath = _uploadedAttachmentPaths[file.path] ??= await api
@@ -8768,6 +8913,10 @@ class _ReportScreenState extends State<ReportScreen> {
         evidenceMetadata: _evidenceMetadata,
         incidentAddress: capturedAddress,
         locationSource: locationSource,
+        additionalVideo: _issueVideo,
+        uploadedVideoPath: _uploadedIssueVideoPath,
+        videoUploadRequestId: _issueVideoUploadRequestId,
+        videoMetadata: _issueVideoMetadata,
       );
       await api.createIssue(
         imageUrl: path,
@@ -8781,7 +8930,10 @@ class _ReportScreenState extends State<ReportScreen> {
         anonymous: anonymous,
         clientRequestId: _clientRequestId,
         voiceSubmissionId: _draftVoiceSubmissionId,
-        evidenceMetadata: _evidenceMetadata,
+        evidenceMetadata: [
+          ..._evidenceMetadata,
+          if (_issueVideoMetadata != null) _issueVideoMetadata!,
+        ],
         incidentAddress: capturedAddress,
         locationSource: locationSource,
       );
@@ -8902,6 +9054,13 @@ class _ReportScreenState extends State<ReportScreen> {
                   label: Text('Add photos (${1 + _additionalImages.length}/8)'),
                 ),
                 const SizedBox(width: 6),
+                OutlinedButton.icon(
+                  onPressed: busy || _issueVideo != null
+                      ? null
+                      : captureIssueVideo,
+                  icon: const Icon(Icons.videocam_outlined),
+                  label: const Text('Record video'),
+                ),
                 const SizedBox(width: 8),
                 const Expanded(
                   child: Text(
@@ -8910,6 +9069,22 @@ class _ReportScreenState extends State<ReportScreen> {
                   ),
                 ),
               ],
+            ),
+          ),
+        if (_issueVideo != null)
+          ListTile(
+            leading: const Icon(Icons.video_file_outlined),
+            title: const Text('Incident video recorded'),
+            subtitle: const Text('MP4 • up to 60 seconds • 50 MB maximum'),
+            trailing: IconButton(
+              onPressed: busy
+                  ? null
+                  : () => setState(() {
+                      _issueVideo = null;
+                      _uploadedIssueVideoPath = null;
+                      _issueVideoUploadRequestId = null;
+                    }),
+              icon: const Icon(Icons.close),
             ),
           ),
         if (_additionalImages.isNotEmpty)

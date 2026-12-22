@@ -23,6 +23,10 @@ class ReportDraft {
     this.evidenceMetadata = const [],
     this.incidentAddress = '',
     this.locationSource = 'gps_captured',
+    this.videoPath,
+    this.uploadedVideoPath,
+    this.videoUploadRequestId,
+    this.videoMetadata,
   });
 
   final String category;
@@ -43,6 +47,10 @@ class ReportDraft {
   final List<Map<String, dynamic>> evidenceMetadata;
   final String incidentAddress;
   final String locationSource;
+  final String? videoPath;
+  final String? uploadedVideoPath;
+  final String? videoUploadRequestId;
+  final Map<String, dynamic>? videoMetadata;
 
   Map<String, dynamic> toJson() => {
     'version': 1,
@@ -64,6 +72,11 @@ class ReportDraft {
     'evidenceMetadata': evidenceMetadata,
     'incidentAddress': incidentAddress,
     'locationSource': locationSource,
+    if (videoPath != null) 'videoPath': videoPath,
+    if (uploadedVideoPath != null) 'uploadedVideoPath': uploadedVideoPath,
+    if (videoUploadRequestId != null)
+      'videoUploadRequestId': videoUploadRequestId,
+    if (videoMetadata != null) 'videoMetadata': videoMetadata,
   };
 }
 
@@ -104,6 +117,10 @@ class ReportDraftStore {
     List<Map<String, dynamic>> evidenceMetadata = const [],
     String incidentAddress = '',
     String locationSource = 'gps_captured',
+    File? additionalVideo,
+    String? uploadedVideoPath,
+    String? videoUploadRequestId,
+    Map<String, dynamic>? videoMetadata,
   }) async {
     final bytes = await image.length();
     if (bytes <= 0 || bytes > maxDraftBytes) {
@@ -157,6 +174,21 @@ class ReportDraftStore {
       await target.writeAsBytes(await source.readAsBytes(), flush: true);
       copiedAttachmentPaths.add(target.path);
     }
+    String? copiedVideoPath;
+    if (additionalVideo != null) {
+      final videoBytes = await additionalVideo.length();
+      if (videoBytes <= 0 || videoBytes > 50 * 1024 * 1024) {
+        throw const FileSystemException(
+          'Report video exceeds the 50 MB draft limit.',
+        );
+      }
+      final videoTarget = File('${attachmentDir.path}/evidence_video.mp4');
+      await videoTarget.writeAsBytes(
+        await additionalVideo.readAsBytes(),
+        flush: true,
+      );
+      copiedVideoPath = videoTarget.path;
+    }
     final draft = ReportDraft(
       category: category,
       description: description,
@@ -181,6 +213,10 @@ class ReportDraftStore {
       evidenceMetadata: evidenceMetadata,
       incidentAddress: incidentAddress,
       locationSource: locationSource,
+      videoPath: copiedVideoPath,
+      uploadedVideoPath: uploadedVideoPath,
+      videoUploadRequestId: videoUploadRequestId,
+      videoMetadata: videoMetadata,
     );
     final metadata = await _metadataFile();
     final temp = File('${metadata.path}.tmp');
@@ -244,6 +280,19 @@ class ReportDraftStore {
             await attachment.length() > maxDraftBytes)
           return null;
       }
+      String? videoPath;
+      final storedVideoPath = decoded['videoPath'];
+      if (storedVideoPath is String) {
+        final expectedVideoPath =
+            '${(await _root()).path}/attachments/evidence_video.mp4';
+        if (storedVideoPath != expectedVideoPath) return null;
+        final video = File(storedVideoPath);
+        if (!await video.exists() ||
+            await video.length() <= 0 ||
+            await video.length() > 50 * 1024 * 1024)
+          return null;
+        videoPath = storedVideoPath;
+      }
       final uploaded = <String, String>{};
       if (decoded['uploadedAttachmentPaths'] is Map) {
         (decoded['uploadedAttachmentPaths'] as Map).forEach((key, value) {
@@ -297,6 +346,16 @@ class ReportDraftStore {
         locationSource: decoded['locationSource'] is String
             ? decoded['locationSource'] as String
             : 'gps_captured',
+        videoPath: videoPath,
+        uploadedVideoPath: decoded['uploadedVideoPath'] is String
+            ? decoded['uploadedVideoPath'] as String
+            : null,
+        videoUploadRequestId: decoded['videoUploadRequestId'] is String
+            ? decoded['videoUploadRequestId'] as String
+            : null,
+        videoMetadata: decoded['videoMetadata'] is Map
+            ? Map<String, dynamic>.from(decoded['videoMetadata'] as Map)
+            : null,
       );
     } catch (_) {
       return null;
