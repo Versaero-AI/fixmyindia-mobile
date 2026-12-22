@@ -13,6 +13,9 @@ class _PlatformSettingsScreenState extends State<PlatformSettingsScreen> {
   final _clientId = TextEditingController();
   final _clientSecret = TextEditingController();
   final _costPaise = TextEditingController();
+  final _imageKitPrivateKey = TextEditingController();
+  final _imageKitPublicKey = TextEditingController();
+  final _imageKitEndpoint = TextEditingController();
   Map<String, dynamic> _usage = {};
   Map<String, dynamic> _settings = {};
   Map<String, List<String>> _workspaces = {};
@@ -44,6 +47,9 @@ class _PlatformSettingsScreenState extends State<PlatformSettingsScreen> {
     _clientId.dispose();
     _clientSecret.dispose();
     _costPaise.dispose();
+    _imageKitPrivateKey.dispose();
+    _imageKitPublicKey.dispose();
+    _imageKitEndpoint.dispose();
     super.dispose();
   }
 
@@ -228,6 +234,30 @@ class _PlatformSettingsScreenState extends State<PlatformSettingsScreen> {
     );
   }
 
+  Map<String, dynamic> get _imagekit => _settings['imagekit'] is Map
+      ? Map<String, dynamic>.from(_settings['imagekit'] as Map)
+      : <String, dynamic>{};
+
+  Future<void> _saveImageKit() async {
+    final privateKey = _imageKitPrivateKey.text.trim();
+    final publicKey = _imageKitPublicKey.text.trim();
+    final endpoint = _imageKitEndpoint.text.trim();
+    final changes = <String, dynamic>{};
+    if (privateKey.isNotEmpty) changes['imageKitPrivateKey'] = privateKey;
+    if (publicKey.isNotEmpty) changes['imageKitPublicKey'] = publicKey;
+    if (endpoint.isNotEmpty) changes['imageKitUrlEndpoint'] = endpoint;
+    if (changes.isEmpty) {
+      setState(() => _error = 'Enter at least one new ImageKit setting.');
+      return;
+    }
+    await _update(changes, success: 'ImageKit configuration saved securely.');
+    if (mounted) {
+      _imageKitPrivateKey.clear();
+      _imageKitPublicKey.clear();
+      _imageKitEndpoint.clear();
+    }
+  }
+
   Future<void> _saveCashfree() async {
     final id = _clientId.text.trim();
     final secret = _clientSecret.text;
@@ -394,6 +424,68 @@ class _PlatformSettingsScreenState extends State<PlatformSettingsScreen> {
                   const Text(
                     'Estimate based on your configured per-request cost, not provider billing.',
                     style: TextStyle(color: Color(0xFF667085), fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'ImageKit media storage',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    _imagekit['configured'] == true
+                        ? 'Configured • ${_imagekit['urlEndpoint'] ?? 'ImageKit endpoint saved'}'
+                        : 'Not configured. Incident video uploads will remain unavailable until all credentials are saved.',
+                    style: const TextStyle(color: Color(0xFF667085)),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _imageKitPrivateKey,
+                    obscureText: true,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: const InputDecoration(
+                      labelText: 'ImageKit Private Key',
+                      hintText: 'Enter a private key to set or rotate it',
+                      helperText: 'Encrypted on the backend. Never returned to this app.',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _imageKitPublicKey,
+                    autocorrect: false,
+                    decoration: InputDecoration(
+                      labelText: 'ImageKit Public Key',
+                      hintText:
+                          _imagekit['publicKey']?.toString() ?? 'public_…',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _imageKitEndpoint,
+                    autocorrect: false,
+                    keyboardType: TextInputType.url,
+                    decoration: InputDecoration(
+                      labelText: 'ImageKit URL Endpoint',
+                      hintText:
+                          _imagekit['urlEndpoint']?.toString() ??
+                          'https://ik.imagekit.io/your_id',
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  FilledButton.icon(
+                    onPressed: _saving ? null : _saveImageKit,
+                    icon: const Icon(Icons.cloud_upload_outlined),
+                    label: Text(_saving ? 'Saving…' : 'Save ImageKit settings'),
                   ),
                 ],
               ),
