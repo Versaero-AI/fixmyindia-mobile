@@ -243,7 +243,7 @@ class _GovernmentCaseOperationsState extends State<_GovernmentCaseOperations>
   @override
   void initState() {
     super.initState();
-    _status = (widget.post['govtStatus'] ?? '').toString();
+    _status = (widget.post['govtStatus'] ?? 'none').toString();
     _note.text = (widget.post['govtNote'] ?? '').toString();
     _load();
     startRealtimeRefresh();
@@ -262,6 +262,97 @@ class _GovernmentCaseOperationsState extends State<_GovernmentCaseOperations>
             throw const ApiException('Unexpected case timeline response.');
           return value;
         });
+  }
+
+  String get _currentStatus => (widget.post['govtStatus'] ?? 'none').toString();
+
+  List<String> get _nextStatuses {
+    const transitions = <String, List<String>>{
+      'none': ['acknowledged', 'rejected'],
+      'acknowledged': ['in_progress', 'rejected'],
+      'in_progress': ['pending_verification', 'rejected'],
+      'pending_verification': ['in_progress', 'resolved', 'rejected'],
+      'resolved': [],
+      'rejected': [],
+    };
+    return transitions[_currentStatus] ?? const [];
+  }
+
+  bool _hasEvent(List<dynamic> rows, String type) =>
+      rows.any((row) => row is Map && row['eventType'] == type);
+
+  bool _canSelectStatus(String status, List<dynamic> rows) {
+    if (status == _currentStatus) return false;
+    switch (status) {
+      case 'acknowledged':
+        return _hasEvent(rows, 'delivery_recorded') &&
+            _hasEvent(rows, 'acknowledged');
+      case 'in_progress':
+        return _hasEvent(rows, 'assigned') &&
+            _hasEvent(rows, 'action_reported');
+      case 'pending_verification':
+        return _hasEvent(rows, 'resolution_reported');
+      case 'resolved':
+        return _hasEvent(rows, 'verified_resolved');
+      case 'rejected':
+        return _note.text.trim().isNotEmpty;
+      default:
+        return false;
+    }
+  }
+
+  String _statusGuidance(List<dynamic> rows) {
+    switch (_currentStatus) {
+      case 'none':
+        return _hasEvent(rows, 'acknowledged')
+            ? 'Delivery and acknowledgement are recorded. You can now set the case to Acknowledged.'
+            : 'First record delivery with evidence and a reference, then record the authority acknowledgement. Only then can the status become Acknowledged.';
+      case 'acknowledged':
+        return 'Record the authority assignment, then record the action taken. Both events are required before setting In progress.';
+      case 'in_progress':
+        return 'After work is completed, report the resolution and attach private evidence. The case can then move to Pending verification.';
+      case 'pending_verification':
+        return 'An independent reviewer must verify the resolution before the case can be marked Resolved.';
+      case 'resolved':
+        return 'This case is resolved. Its status is final.';
+      case 'rejected':
+        return 'This case was rejected. Its status is final.';
+      default:
+        return 'Follow the evidence-backed case steps below.';
+    }
+  }
+
+  bool _canRecordEvent(String type, List<dynamic> rows) {
+    final has = (String event) => _hasEvent(rows, event);
+    switch (type) {
+      case 'delivery_recorded':
+        return !has('delivery_recorded');
+      case 'acknowledged':
+        return has('delivery_recorded') &&
+            !has('acknowledged') &&
+            !has('no_response_recorded');
+      case 'assigned':
+        return has('acknowledged') && !has('assigned');
+      case 'action_reported':
+        return has('assigned') && !has('action_reported');
+      case 'resolution_reported':
+        return has('action_reported') && !has('resolution_reported');
+      case 'no_response_recorded':
+        final delivery = rows
+            .whereType<Map>()
+            .where((row) => row['eventType'] == 'delivery_recorded')
+            .firstOrNull;
+        final created = delivery == null
+            ? null
+            : DateTime.tryParse((delivery['createdAt'] ?? '').toString());
+        return created != null &&
+            DateTime.now().difference(created.toLocal()) >=
+                const Duration(days: 7) &&
+            !has('acknowledged') &&
+            !has('no_response_recorded');
+      default:
+        return false;
+    }
   }
 
   Future<void> _update() async {
@@ -478,30 +569,66 @@ class _GovernmentCaseOperationsState extends State<_GovernmentCaseOperations>
           style: TextStyle(fontWeight: FontWeight.w800, color: _govOpsInk),
         ),
         const SizedBox(height: 8),
-        DropdownButtonFormField<String>(
-          value: _status.isEmpty ? null : _status,
-          decoration: const InputDecoration(
-            border: OutlineInputBorder(),
-            labelText: 'Government status',
-          ),
-          items:
-              [
-                    'acknowledged',
-                    'in_progress',
-                    'pending_verification',
-                    'resolved',
-                    'rejected',
-                  ]
-                  .map(
-                    (value) => DropdownMenuItem(
-                      value: value,
-                      child: Text(value.replaceAll('_', ' ')),
+        FutureBuilder<List<dynamic>>(
+          future: _events,
+          builder: (context, snapshot) {
+            final rows = snapshot.data ?? const <dynamic>[];
+            final options = <String>[_currentStatus, ..._nextStatuses];
+            final selected = options.contains(_status)
+                ? _status
+                : _currentStatus;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DropdownButtonFormField<String>(
+                  value: selected,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    labelText: 'Government status',
+                  ),
+                  items: options.map((status) {
+                    final isCurrent = status == _currentStatus;
+                    final enabled =
+                        !isCurrent && _canSelectStatus(status, rows);
+                    final label = status == 'none'
+                        ? 'Not started'
+                        : status.replaceAll('_', ' ');
+                    return DropdownMenuItem<String>(
+                      value: status,
+                      enabled: enabled,
+                      child: Text(isCurrent ? '$label · current' : label),
+                    );
+                  }).toList(),
+                  onChanged:
+                      _saving ||
+                          snapshot.connectionState != ConnectionState.done
+                      ? null
+                      : (value) =>
+                            setState(() => _status = value ?? _currentStatus),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  snapshot.hasError
+                      ? 'Case prerequisites could not be loaded. Refresh the timeline before changing status.'
+                      : _statusGuidance(rows),
+                  style: const TextStyle(
+                    color: Color(0xFF526477),
+                    fontSize: 12,
+                    height: 1.4,
+                  ),
+                ),
+                if (_status == 'rejected')
+                  const Padding(
+                    padding: EdgeInsets.only(top: 5),
+                    child: Text(
+                      'A rejection reason is required in the public update field.',
+                      style: TextStyle(color: Color(0xFFB54708), fontSize: 12),
                     ),
-                  )
-                  .toList(),
-          onChanged: _saving
-              ? null
-              : (value) => setState(() => _status = value ?? ''),
+                  ),
+              ],
+            );
+          },
         ),
         const SizedBox(height: 10),
         TextField(
@@ -509,6 +636,7 @@ class _GovernmentCaseOperationsState extends State<_GovernmentCaseOperations>
           maxLength: 1000,
           minLines: 2,
           maxLines: 4,
+          onChanged: (_) => setState(() {}),
           decoration: const InputDecoration(
             labelText: 'Public update for citizens',
             border: OutlineInputBorder(),
@@ -529,24 +657,47 @@ class _GovernmentCaseOperationsState extends State<_GovernmentCaseOperations>
             color: _govOpsInk,
           ),
         ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final item in const [
-              ('delivery_recorded', 'Record delivery'),
-              ('acknowledged', 'Acknowledge'),
-              ('assigned', 'Record assignment'),
-              ('action_reported', 'Report action'),
-              ('resolution_reported', 'Report resolution'),
-              ('no_response_recorded', 'Record no response'),
-            ])
-              OutlinedButton(
-                onPressed: _saving ? null : () => _recordEvent(item.$1),
-                child: Text(item.$2),
-              ),
-          ],
+        const SizedBox(height: 6),
+        const Text(
+          'Complete the steps in order. Each event is recorded in the evidence-backed timeline; unavailable steps stay disabled until their prerequisites are met.',
+          style: TextStyle(color: Color(0xFF526477), fontSize: 12, height: 1.4),
+        ),
+        const SizedBox(height: 10),
+        FutureBuilder<List<dynamic>>(
+          future: _events,
+          builder: (context, snapshot) {
+            final rows = snapshot.data ?? const <dynamic>[];
+            final eventLabels = const [
+              ('delivery_recorded', '1. Record delivery'),
+              ('acknowledged', '2. Acknowledge'),
+              ('assigned', '3. Record assignment'),
+              ('action_reported', '4. Report action'),
+              ('resolution_reported', '5. Report resolution'),
+              ('no_response_recorded', 'No response (after 7 days)'),
+            ];
+            return Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final item in eventLabels)
+                  Tooltip(
+                    message: _canRecordEvent(item.$1, rows)
+                        ? 'Record this case event'
+                        : 'Complete the earlier required steps first',
+                    child: OutlinedButton(
+                      onPressed:
+                          _saving ||
+                              snapshot.connectionState !=
+                                  ConnectionState.done ||
+                              !_canRecordEvent(item.$1, rows)
+                          ? null
+                          : () => _recordEvent(item.$1),
+                      child: Text(item.$2),
+                    ),
+                  ),
+              ],
+            );
+          },
         ),
         const Divider(height: 32),
         const Text(

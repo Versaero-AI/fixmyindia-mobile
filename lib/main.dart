@@ -2232,6 +2232,108 @@ List<List<Map<String, dynamic>>> _groupNearbyMapReports(
   return groups.values.toList();
 }
 
+Future<void> _showMapReportChoices(
+  BuildContext context,
+  List<Map<String, dynamic>> group,
+) async {
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (sheetContext) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 42,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.black26,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              '${group.length} reports at this location',
+              style: const TextStyle(
+                color: ink,
+                fontSize: 18,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: group.length,
+                separatorBuilder: (_, __) => const Divider(height: 1),
+                itemBuilder: (itemContext, index) {
+                  final post = group[index];
+                  final description =
+                      (post['description'] ??
+                              post['title'] ??
+                              'Community report')
+                          .toString()
+                          .trim();
+                  final category = (post['category'] ?? 'Report').toString();
+                  final status = (post['govtStatus'] ?? 'Not yet acknowledged')
+                      .toString()
+                      .replaceAll('_', ' ');
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: CircleAvatar(
+                      backgroundColor: const Color(0xFFE6F4EC),
+                      child: Text(
+                        '${index + 1}',
+                        style: const TextStyle(
+                          color: green,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    title: Text(
+                      description.isEmpty ? 'Community report' : description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: ink,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    subtitle: Text(
+                      '$category · $status',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () {
+                      final navigator = Navigator.of(context);
+                      Navigator.of(sheetContext).pop();
+                      navigator.push(
+                        MaterialPageRoute(
+                          builder: (_) => ReportDetailScreen(initialPost: post),
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 class MapExplorerScreen extends StatefulWidget {
   const MapExplorerScreen({super.key, this.stateName, this.districtName});
   final String? stateName;
@@ -2491,10 +2593,8 @@ class _MapExplorerScreenState extends State<MapExplorerScreen>
                                 elevation: 4,
                                 child: InkWell(
                                   customBorder: const CircleBorder(),
-                                  onTap: () => mapController.move(
-                                    LatLng(lat, lon),
-                                    mapController.camera.zoom + 2,
-                                  ),
+                                  onTap: () =>
+                                      _showMapReportChoices(context, group),
                                   child: Center(
                                     child: Text(
                                       '${group.length}',
@@ -2742,6 +2842,12 @@ class _ReportDetailScreenState extends State<ReportDetailScreen>
     appBar: AppBar(
       title: const Text('Report details'),
       actions: [
+        IconButton(
+          tooltip: 'Report this report',
+          onPressed: () =>
+              _showReportPostDialog(context, (_post['id'] ?? '').toString()),
+          icon: const Icon(Icons.flag_outlined),
+        ),
         if (_canDeletePost)
           IconButton(
             tooltip: 'Delete post',
@@ -3422,10 +3528,8 @@ class _MapOperationsScreenState extends State<MapOperationsScreen>
                                     elevation: 4,
                                     child: InkWell(
                                       customBorder: const CircleBorder(),
-                                      onTap: () => mapController.move(
-                                        LatLng(lat, lon),
-                                        mapController.camera.zoom + 2,
-                                      ),
+                                      onTap: () =>
+                                          _showMapReportChoices(context, group),
                                       child: Center(
                                         child: Text(
                                           '${group.length}',
@@ -5256,6 +5360,95 @@ class _PostMediaItemState extends State<_PostMediaItem> {
   }
 }
 
+Future<void> _showReportPostDialog(BuildContext context, String postId) async {
+  const reasons = <String, String>{
+    'spam': 'Spam or misleading promotion',
+    'abuse': 'Abusive or harmful content',
+    'misinformation': 'False or misleading information',
+    'harassment': 'Harassment or hate',
+    'inappropriate_content': 'Inappropriate content',
+    'other': 'Something else',
+  };
+  var reasonCode = 'spam';
+  final details = TextEditingController();
+  final submit = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (dialogContext, setDialogState) => AlertDialog(
+        title: const Text('Report this report'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Choose the reason that best describes the problem.'),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              value: reasonCode,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Reason'),
+              items: reasons.entries
+                  .map(
+                    (entry) => DropdownMenuItem(
+                      value: entry.key,
+                      child: Text(entry.value),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (value) =>
+                  setDialogState(() => reasonCode = value ?? reasonCode),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: details,
+              minLines: 2,
+              maxLines: 4,
+              maxLength: 500,
+              decoration: const InputDecoration(
+                labelText: 'Additional details (optional)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Submit report'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (submit != true || !context.mounted) {
+    details.dispose();
+    return;
+  }
+  try {
+    await api.post('/moderation/report', {
+      'targetType': 'post',
+      'targetId': postId,
+      'reasonCode': reasonCode,
+      if (details.text.trim().isNotEmpty) 'reasonText': details.text.trim(),
+    });
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Report submitted for moderator review.')),
+      );
+    }
+  } catch (error) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not submit report: $error')),
+      );
+    }
+  } finally {
+    details.dispose();
+  }
+}
+
 class IssueCard extends StatefulWidget {
   const IssueCard({
     super.key,
@@ -5471,9 +5664,29 @@ class _IssueCardState extends State<IssueCard> {
                         ),
                         onSelected: (value) {
                           if (value == 'view') _openDetails();
+                          if (value == 'report' && post['id'] is String) {
+                            _showReportPostDialog(
+                              context,
+                              post['id'] as String,
+                            );
+                          }
                           if (value == 'delete') widget.onDelete?.call();
                         },
                         itemBuilder: (context) => [
+                          const PopupMenuItem<String>(
+                            value: 'report',
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.flag_outlined,
+                                  size: 19,
+                                  color: Color(0xFFB54708),
+                                ),
+                                SizedBox(width: 12),
+                                Text('Report this report'),
+                              ],
+                            ),
+                          ),
                           const PopupMenuItem<String>(
                             value: 'view',
                             child: Row(
@@ -5603,6 +5816,17 @@ class _IssueCardState extends State<IssueCard> {
                           ),
                         ),
                         const Spacer(),
+                        _IssueAction(
+                          icon: Icons.flag_outlined,
+                          label: 'Report',
+                          onTap: post['id'] is! String
+                              ? null
+                              : () => _showReportPostDialog(
+                                  context,
+                                  post['id'] as String,
+                                ),
+                        ),
+                        const SizedBox(width: 6),
                         _IssueAction(
                           icon: Icons.account_balance_outlined,
                           label: 'Govt. status',
@@ -6598,32 +6822,55 @@ class _CommentsSheetState extends State<CommentsSheet>
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              ListTile(
-                                onTap: userId == null
-                                    ? null
-                                    : () => Navigator.of(context).push(
-                                        MaterialPageRoute(
-                                          builder: (_) => PublicProfileScreen(
-                                            userId: userId,
-                                          ),
-                                        ),
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(12, 8, 8, 2),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    InkWell(
+                                      onTap: userId == null
+                                          ? null
+                                          : () => Navigator.of(context).push(
+                                              MaterialPageRoute(
+                                                builder: (_) =>
+                                                    PublicProfileScreen(
+                                                      userId: userId,
+                                                    ),
+                                              ),
+                                            ),
+                                      child: CircleAvatar(
+                                        backgroundImage: avatar,
+                                        child: avatar == null
+                                            ? const Icon(Icons.person)
+                                            : null,
                                       ),
-                                leading: CircleAvatar(
-                                  backgroundImage: avatar,
-                                  child: avatar == null
-                                      ? const Icon(Icons.person)
-                                      : null,
-                                ),
-                                title: Text(
-                                  (user is Map
-                                              ? (user['displayName'] ??
-                                                    user['username'])
-                                              : null)
-                                          ?.toString() ??
-                                      'Neighbour',
-                                ),
-                                subtitle: _mentionText(
-                                  (c['text'] ?? '').toString(),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            (user is Map
+                                                        ? (user['displayName'] ??
+                                                              user['username'])
+                                                        : null)
+                                                    ?.toString() ??
+                                                'Neighbour',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          _mentionText(
+                                            (c['text'] ?? '').toString(),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    _commentLikeButton(c),
+                                  ],
                                 ),
                               ),
                               if (c['attachments'] is List &&
@@ -6645,7 +6892,6 @@ class _CommentsSheetState extends State<CommentsSheet>
                                 child: Wrap(
                                   spacing: 14,
                                   children: [
-                                    _commentLikeButton(c),
                                     InkWell(
                                       onTap: () {
                                         setState(() {
@@ -6753,13 +6999,11 @@ class _CommentsSheetState extends State<CommentsSheet>
                                                   },
                                                 ),
                                               ),
-                                            _commentLikeButton(
-                                              reply,
-                                              compact: true,
-                                            ),
                                           ],
                                         ),
                                       ),
+                                      const SizedBox(width: 7),
+                                      _commentLikeButton(reply, compact: true),
                                     ],
                                   ),
                                 );
