@@ -2234,8 +2234,9 @@ List<List<Map<String, dynamic>>> _groupNearbyMapReports(
 
 Future<void> _showMapReportChoices(
   BuildContext context,
-  List<Map<String, dynamic>> group,
-) async {
+  List<Map<String, dynamic>> group, {
+  LatLng? origin,
+}) async {
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -2287,6 +2288,28 @@ Future<void> _showMapReportChoices(
                   final status = (post['govtStatus'] ?? 'Not yet acknowledged')
                       .toString()
                       .replaceAll('_', ' ');
+                  final createdAt = DateTime.tryParse(
+                    post['createdAt']?.toString() ?? '',
+                  );
+                  final point = reportMapPoint(post);
+                  final distance = origin != null && point != null
+                      ? Geolocator.distanceBetween(
+                          origin.latitude,
+                          origin.longitude,
+                          point.latitude,
+                          point.longitude,
+                        )
+                      : null;
+                  final details = <String>[
+                    category,
+                    status,
+                    if (createdAt != null)
+                      DateFormat('d MMM yyyy').format(createdAt.toLocal()),
+                    if (distance != null)
+                      distance >= 1000
+                          ? '${(distance / 1000).toStringAsFixed(1)} km away'
+                          : '${distance.round()} m away',
+                  ];
                   return ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: CircleAvatar(
@@ -2309,8 +2332,8 @@ Future<void> _showMapReportChoices(
                       ),
                     ),
                     subtitle: Text(
-                      '$category · $status',
-                      maxLines: 1,
+                      details.join(' · '),
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                     trailing: const Icon(Icons.chevron_right),
@@ -2593,8 +2616,11 @@ class _MapExplorerScreenState extends State<MapExplorerScreen>
                                 elevation: 4,
                                 child: InkWell(
                                   customBorder: const CircleBorder(),
-                                  onTap: () =>
-                                      _showMapReportChoices(context, group),
+                                  onTap: () => _showMapReportChoices(
+                                    context,
+                                    group,
+                                    origin: me,
+                                  ),
                                   child: Center(
                                     child: Text(
                                       '${group.length}',
@@ -3528,8 +3554,11 @@ class _MapOperationsScreenState extends State<MapOperationsScreen>
                                     elevation: 4,
                                     child: InkWell(
                                       customBorder: const CircleBorder(),
-                                      onTap: () =>
-                                          _showMapReportChoices(context, group),
+                                      onTap: () => _showMapReportChoices(
+                                        context,
+                                        group,
+                                        origin: me,
+                                      ),
                                       child: Center(
                                         child: Text(
                                           '${group.length}',
@@ -4893,9 +4922,6 @@ class _InboxScreenState extends State<InboxScreen>
                             );
                           } else if (n['type'] ==
                               'initiative_contribution_response') {
-                            final data = n['data'] is Map
-                                ? Map<String, dynamic>.from(n['data'] as Map)
-                                : <String, dynamic>{};
                             final initiativeId = data['initiativeId']
                                 ?.toString();
                             if (initiativeId != null &&
@@ -4908,6 +4934,36 @@ class _InboxScreenState extends State<InboxScreen>
                                       ),
                                 ),
                               );
+                            }
+                          } else if (data['postId'] != null &&
+                              data['postId'].toString().isNotEmpty) {
+                            try {
+                              final postId = data['postId'].toString();
+                              final post = await api.get(
+                                '/posts/${Uri.encodeComponent(postId)}',
+                              );
+                              if (!context.mounted) return;
+                              if (post is Map) {
+                                await Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => ReportDetailScreen(
+                                      initialPost: Map<String, dynamic>.from(
+                                        post,
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }
+                            } catch (error) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Could not open this update: $error',
+                                    ),
+                                  ),
+                                );
+                              }
                             }
                           }
                         },
@@ -6576,15 +6632,26 @@ class _CommentsSheetState extends State<CommentsSheet>
   }
 
   Future<void> _showCommentActions(Map<String, dynamic> item) async {
+    await _identityReady;
+    if (!mounted) return;
     final id = item['id']?.toString() ?? '';
     if (id.isEmpty) return;
     final author = item['user'] is Map
         ? Map<String, dynamic>.from(item['user'] as Map)
         : <String, dynamic>{};
     final mine = author['id']?.toString() == _commentOwnerId;
-    final profile = await api.get('/users/me');
+    final results = await Future.wait([
+      api.get('/users/me'),
+      api.get('/posts/${Uri.encodeComponent(widget.postId)}'),
+    ]);
+    final profile = results[0];
+    final post = results[1];
     final admin =
         profile is Map && profile['role']?.toString().toLowerCase() == 'admin';
+    // The post detail endpoint intentionally masks author IDs. Its
+    // canDelete capability flag is the supported ownership signal; admins
+    // are already distinguished by their role above.
+    final postOwner = post is Map && post['canDelete'] == true && !admin;
     if (!mounted) return;
     final choice = await showModalBottomSheet<String>(
       context: context,
@@ -6597,12 +6664,13 @@ class _CommentsSheetState extends State<CommentsSheet>
                 title: const Text('Edit comment'),
                 onTap: () => Navigator.pop(ctx, 'edit'),
               ),
-            ListTile(
-              leading: const Icon(Icons.delete_outline),
-              title: const Text('Delete comment'),
-              onTap: () => Navigator.pop(ctx, 'delete'),
-            ),
-            if (!mine && !admin)
+            if (mine || admin || postOwner)
+              ListTile(
+                leading: const Icon(Icons.delete_outline),
+                title: const Text('Delete comment'),
+                onTap: () => Navigator.pop(ctx, 'delete'),
+              ),
+            if (!mine && !admin && !postOwner)
               ListTile(
                 leading: const Icon(Icons.flag_outlined),
                 title: const Text('Report comment'),
@@ -6685,35 +6753,40 @@ class _CommentsSheetState extends State<CommentsSheet>
     final state = _likeOverrides[id] ?? item;
     final liked = state['likedByMe'] == true;
     final busy = _likeRequestsInFlight.contains(id);
-    return Material(
-      color: liked ? const Color(0xFFFFE8E8) : const Color(0xFFE7F5EE),
-      borderRadius: BorderRadius.circular(22),
-      child: InkWell(
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: 52, minHeight: 36),
+      child: Material(
+        color: liked ? const Color(0xFFFFE8E8) : const Color(0xFFE7F5EE),
         borderRadius: BorderRadius.circular(22),
-        onTap: busy ? null : () => _toggleCommentLike(item),
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: compact ? 8 : 11,
-            vertical: compact ? 4 : 7,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                size: compact ? 15 : 17,
-                color: liked ? Colors.redAccent : green,
-              ),
-              const SizedBox(width: 4),
-              Text(
-                '${state['likeCount'] ?? 0}',
-                style: TextStyle(
-                  color: liked ? Colors.redAccent : ink,
-                  fontSize: compact ? 11 : 13,
-                  fontWeight: FontWeight.w800,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(22),
+          onTap: busy ? null : () => _toggleCommentLike(item),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 8 : 11,
+              vertical: compact ? 4 : 7,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  liked
+                      ? Icons.favorite_rounded
+                      : Icons.favorite_border_rounded,
+                  size: compact ? 15 : 17,
+                  color: liked ? Colors.redAccent : green,
                 ),
-              ),
-            ],
+                const SizedBox(width: 4),
+                Text(
+                  '${state['likeCount'] ?? 0}',
+                  style: TextStyle(
+                    color: liked ? Colors.redAccent : ink,
+                    fontSize: compact ? 11 : 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -7202,8 +7275,10 @@ class _CommentsSheetState extends State<CommentsSheet>
                                                   child: TextButton(
                                                     onPressed: () {
                                                       setState(() {
+                                                        // Replies always stay one level deep. Reply to the
+                                                        // parent comment and mention the reply author.
                                                         _replyToCommentId =
-                                                            replyId;
+                                                            commentId;
                                                         text.text =
                                                             '@${replyUser is Map ? (replyUser['username'] ?? '') : ''} ';
                                                       });
