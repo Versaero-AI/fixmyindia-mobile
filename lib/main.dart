@@ -4803,10 +4803,30 @@ class _InboxScreenState extends State<InboxScreen>
                       final n = list[i] is Map
                           ? Map<String, dynamic>.from(list[i] as Map)
                           : <String, dynamic>{};
+                      final actor = n['actor'] is Map
+                          ? Map<String, dynamic>.from(n['actor'] as Map)
+                          : <String, dynamic>{};
+                      final actorId = actor['id']?.toString();
+                      final avatar = actor['avatarPath']?.toString();
                       return ListTile(
-                        leading: const Icon(
-                          Icons.notifications_active_outlined,
-                          color: green,
+                        leading: GestureDetector(
+                          onTap: actorId == null
+                              ? null
+                              : () => Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        PublicProfileScreen(userId: actorId),
+                                  ),
+                                ),
+                          child: CircleAvatar(
+                            backgroundColor: green.withValues(alpha: 0.12),
+                            backgroundImage: avatar != null && avatar.isNotEmpty
+                                ? NetworkImage(avatar)
+                                : null,
+                            child: avatar == null || avatar.isEmpty
+                                ? const Icon(Icons.person_outline, color: green)
+                                : null,
+                          ),
                         ),
                         title: Text(_notificationTitle(n)),
                         subtitle: Text(
@@ -4836,7 +4856,27 @@ class _InboxScreenState extends State<InboxScreen>
                             }
                           }
                           if (!context.mounted) return;
-                          if (n['type'] == 'initiative_contribution_claim') {
+                          final data = n['data'] is Map
+                              ? Map<String, dynamic>.from(n['data'] as Map)
+                              : <String, dynamic>{};
+                          if (actorId != null && n['type'] == 'follow') {
+                            await Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    PublicProfileScreen(userId: actorId),
+                              ),
+                            );
+                          } else if (n['type'] == 'report_update' &&
+                              data['reportId'] != null) {
+                            await Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => ReportOutcomeScreen(
+                                  reportId: data['reportId'].toString(),
+                                ),
+                              ),
+                            );
+                          } else if (n['type'] ==
+                              'initiative_contribution_claim') {
                             await Navigator.of(context).push(
                               MaterialPageRoute(
                                 builder: (_) =>
@@ -8585,6 +8625,62 @@ class _ReportScreenState extends State<ReportScreen> {
           ),
         ),
       ],
+    ),
+  );
+}
+
+class ReportOutcomeScreen extends StatefulWidget {
+  const ReportOutcomeScreen({super.key, required this.reportId});
+  final String reportId;
+  @override
+  State<ReportOutcomeScreen> createState() => _ReportOutcomeScreenState();
+}
+
+class _ReportOutcomeScreenState extends State<ReportOutcomeScreen> {
+  late Future<dynamic> report;
+  @override
+  void initState() {
+    super.initState();
+    report = api.get(
+      '/moderation/my-reports/' + Uri.encodeComponent(widget.reportId),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Report outcome')),
+    body: FutureBuilder<dynamic>(
+      future: report,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done)
+          return const Center(child: CircularProgressIndicator());
+        if (snapshot.hasError || snapshot.data is! Map)
+          return const Center(child: Text('Report details are unavailable.'));
+        final value = Map<String, dynamic>.from(snapshot.data as Map);
+        final status = value['status']?.toString() ?? 'pending';
+        final action = value['actionTaken']?.toString();
+        return ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Text(
+              'Status: ' + status.replaceAll('_', ' '),
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Reason: ' + (value['reasonCode']?.toString() ?? 'Not specified'),
+            ),
+            if (action != null) ...[
+              const SizedBox(height: 12),
+              Text('Outcome: ' + action.replaceAll('_', ' ')),
+            ],
+            const SizedBox(height: 12),
+            Text('Submitted: ' + (value['createdAt']?.toString() ?? 'Unknown')),
+            if (value['handledAt'] != null)
+              Text('Reviewed: ' + value['handledAt'].toString()),
+          ],
+        );
+      },
     ),
   );
 }
