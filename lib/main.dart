@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -4248,6 +4249,47 @@ class _PeopleSearchScreenState extends State<PeopleSearchScreen> {
   bool searched = false;
   bool busy = false;
   final List<String> recentSearches = [];
+  bool recentLoaded = false;
+
+  Future<File> _recentSearchFile() async {
+    final dir = await getApplicationSupportDirectory();
+    return File('${dir.path}/fmi_recent_people_searches.json');
+  }
+
+  Future<void> _loadRecentSearches() async {
+    try {
+      final file = await _recentSearchFile();
+      if (await file.exists()) {
+        final decoded = jsonDecode(await file.readAsString());
+        if (decoded is List) {
+          recentSearches
+            ..clear()
+            ..addAll(
+              decoded
+                  .whereType<String>()
+                  .map((v) => v.trim())
+                  .where((v) => v.isNotEmpty)
+                  .take(8),
+            );
+        }
+      }
+    } catch (_) {}
+    recentLoaded = true;
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _saveRecentSearches() async {
+    try {
+      final file = await _recentSearchFile();
+      await file.writeAsString(jsonEncode(recentSearches), flush: true);
+    } catch (_) {}
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadRecentSearches());
+  }
 
   Future<void> search() async {
     final q = controller.text.trim();
@@ -4263,6 +4305,7 @@ class _PeopleSearchScreenState extends State<PeopleSearchScreen> {
           )
           .then((v) => v is List ? v : <dynamic>[]);
     });
+    unawaited(_saveRecentSearches());
   }
 
   Future<void> requestMessage(Map<String, dynamic> user) async {
@@ -4339,6 +4382,25 @@ class _PeopleSearchScreenState extends State<PeopleSearchScreen> {
         ? ListView(
             padding: const EdgeInsets.fromLTRB(18, 14, 18, 24),
             children: [
+              Card(
+                margin: const EdgeInsets.only(bottom: 14),
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Color(0xFFDDF2E7),
+                    child: Icon(Icons.groups_2_outlined, color: green),
+                  ),
+                  title: const Text('Discover organisations'),
+                  subtitle: const Text(
+                    'Find verified communities, NGOs and local groups',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const OrganizationDirectoryScreen(),
+                    ),
+                  ),
+                ),
+              ),
               Row(
                 children: [
                   const Expanded(
@@ -4353,7 +4415,10 @@ class _PeopleSearchScreenState extends State<PeopleSearchScreen> {
                   ),
                   if (recentSearches.isNotEmpty)
                     TextButton(
-                      onPressed: () => setState(recentSearches.clear),
+                      onPressed: () {
+                        setState(recentSearches.clear);
+                        unawaited(_saveRecentSearches());
+                      },
                       child: const Text('Clear all'),
                     ),
                 ],
@@ -4392,7 +4457,10 @@ class _PeopleSearchScreenState extends State<PeopleSearchScreen> {
                         Icons.close_rounded,
                         color: Color(0xFF87918D),
                       ),
-                      onPressed: () => setState(() => recentSearches.remove(q)),
+                      onPressed: () {
+                        setState(() => recentSearches.remove(q));
+                        unawaited(_saveRecentSearches());
+                      },
                     ),
                   ),
                 ),
@@ -4459,6 +4527,282 @@ class _PeopleSearchScreenState extends State<PeopleSearchScreen> {
               );
             },
           ),
+  );
+}
+
+class OrganizationDirectoryScreen extends StatefulWidget {
+  const OrganizationDirectoryScreen({super.key});
+  @override
+  State<OrganizationDirectoryScreen> createState() =>
+      _OrganizationDirectoryScreenState();
+}
+
+class _OrganizationDirectoryScreenState
+    extends State<OrganizationDirectoryScreen> {
+  final controller = TextEditingController();
+  Future<List<dynamic>> results = api
+      .get('/initiatives/organizations/directory?limit=50&offset=0')
+      .then((v) => v is List ? v : <dynamic>[]);
+  bool loading = false;
+
+  void search() {
+    final q = controller.text.trim();
+    setState(() {
+      loading = true;
+      results = api
+          .get(
+            '/initiatives/organizations/directory?search=${Uri.encodeQueryComponent(q)}&limit=50&offset=0',
+          )
+          .then((v) => v is List ? v : <dynamic>[])
+          .whenComplete(() {
+            if (mounted) setState(() => loading = false);
+          });
+    });
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Discover organisations')),
+    body: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          child: TextField(
+            controller: controller,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) => search(),
+            decoration: InputDecoration(
+              hintText: 'Search communities, NGOs, schools...',
+              prefixIcon: const Icon(Icons.search, color: green),
+              suffixIcon: IconButton(
+                onPressed: search,
+                icon: const Icon(Icons.arrow_forward, color: green),
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: FutureBuilder<List<dynamic>>(
+            future: results,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting ||
+                  loading)
+                return const Center(
+                  child: CircularProgressIndicator(color: green),
+                );
+              if (snapshot.hasError)
+                return Center(
+                  child: Text(
+                    'Could not load organisations: ${snapshot.error}',
+                  ),
+                );
+              final rows = snapshot.data ?? const [];
+              if (rows.isEmpty)
+                return const MessageState(
+                  icon: Icons.groups_outlined,
+                  title: 'No verified organisations found',
+                  message: 'Try another name or check back as more communities join FixMyIndia.',
+                );
+              return ListView.separated(
+                padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+                itemCount: rows.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (context, index) {
+                  final org = Map<String, dynamic>.from(rows[index] as Map);
+                  return Card(
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                      leading: const CircleAvatar(
+                        backgroundColor: Color(0xFFDDF2E7),
+                        child: Icon(Icons.groups_2, color: green),
+                      ),
+                      title: Text(
+                        (org['name'] ?? 'Organisation').toString(),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: ink,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '${(org['organizationType'] ?? 'community').toString().toUpperCase()} • ${org['district'] ?? ''}, ${org['state'] ?? ''}\n${org['initiativeCount'] ?? 0} initiatives',
+                      ),
+                      isThreeLine: true,
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => OrganizationPublicProfileScreen(
+                            organizationId: org['id'].toString(),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class OrganizationPublicProfileScreen extends StatefulWidget {
+  const OrganizationPublicProfileScreen({
+    super.key,
+    required this.organizationId,
+  });
+  final String organizationId;
+  @override
+  State<OrganizationPublicProfileScreen> createState() =>
+      _OrganizationPublicProfileScreenState();
+}
+
+class _OrganizationPublicProfileScreenState
+    extends State<OrganizationPublicProfileScreen> {
+  late Future<dynamic> profile;
+  @override
+  void initState() {
+    super.initState();
+    profile = api.get('/initiatives/organizations/${widget.organizationId}');
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Community profile')),
+    body: FutureBuilder<dynamic>(
+      future: profile,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting)
+          return const Center(child: CircularProgressIndicator(color: green));
+        if (snapshot.hasError || snapshot.data is! Map)
+          return MessageState(
+            icon: Icons.groups_outlined,
+            title: 'Organisation unavailable',
+            message:
+                snapshot.error?.toString() ??
+                'This organisation profile is unavailable.',
+          );
+        final org = Map<String, dynamic>.from(snapshot.data as Map);
+        final initiatives = (org['initiatives'] as List?) ?? const [];
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Container(
+              padding: const EdgeInsets.all(22),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const CircleAvatar(
+                    radius: 34,
+                    backgroundColor: Color(0xFFDDF2E7),
+                    child: Icon(Icons.groups_2, color: green, size: 34),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    (org['name'] ?? 'Organisation').toString(),
+                    style: const TextStyle(
+                      color: ink,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      const Icon(Icons.verified, color: green, size: 16),
+                      const SizedBox(width: 5),
+                      const Text(
+                        'Verified organisation',
+                        style: TextStyle(
+                          color: green,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text((org['description'] ?? '').toString()),
+                  const SizedBox(height: 12),
+                  Text(
+                    '${org['district'] ?? ''}, ${org['state'] ?? ''} • ${org['memberCount'] ?? 0} members • ${org['initiativeCount'] ?? 0} initiatives',
+                    style: const TextStyle(color: Color(0xFF667085)),
+                  ),
+                  if (org['focusAreas'] is List &&
+                      (org['focusAreas'] as List).isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: (org['focusAreas'] as List)
+                          .map((v) => Chip(label: Text(v.toString())))
+                          .toList(),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+            const Text(
+              'Community initiatives',
+              style: TextStyle(
+                color: ink,
+                fontSize: 18,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (initiatives.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 20),
+                child: Text(
+                  'This organisation has not published any initiatives yet.',
+                ),
+              ),
+            ...initiatives.whereType<Map>().map(
+              (item) => Card(
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Color(0xFFDDF2E7),
+                    child: Icon(Icons.volunteer_activism, color: green),
+                  ),
+                  title: Text(
+                    (item['title'] ?? 'Initiative').toString(),
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  subtitle: Text((item['summary'] ?? '').toString()),
+                  onTap: item['id'] is String
+                      ? () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => InitiativeDetailScreen(
+                              initiative: Map<String, dynamic>.from(item),
+                            ),
+                          ),
+                        )
+                      : null,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    ),
   );
 }
 
@@ -9065,6 +9409,39 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                 ),
               ),
               const SizedBox(height: 14),
+              FutureBuilder<List<dynamic>>(
+                future: following,
+                builder: (context, f) {
+                  final isFollowing = (f.data ?? []).whereType<Map>().any(
+                    (row) => row['id'] == widget.userId,
+                  );
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: busy
+                              ? null
+                              : () => toggleFollow(isFollowing),
+                          icon: Icon(
+                            isFollowing
+                                ? Icons.person_remove_outlined
+                                : Icons.person_add_alt_1,
+                          ),
+                          label: Text(isFollowing ? 'Following' : 'Follow'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: busy ? null : () => message(name),
+                          icon: const Icon(Icons.lock_outline),
+                          label: const Text('Message'),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
               const SizedBox(height: 22),
               const Align(
                 alignment: Alignment.centerLeft,
@@ -9111,39 +9488,6 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                         ),
                       );
                     }).toList(),
-                  );
-                },
-              ),
-              FutureBuilder<List<dynamic>>(
-                future: following,
-                builder: (context, f) {
-                  final isFollowing = (f.data ?? []).whereType<Map>().any(
-                    (row) => row['id'] == widget.userId,
-                  );
-                  return Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: busy
-                              ? null
-                              : () => toggleFollow(isFollowing),
-                          icon: Icon(
-                            isFollowing
-                                ? Icons.person_remove_outlined
-                                : Icons.person_add_alt_1,
-                          ),
-                          label: Text(isFollowing ? 'Following' : 'Follow'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: busy ? null : () => message(name),
-                          icon: const Icon(Icons.lock_outline),
-                          label: const Text('Message'),
-                        ),
-                      ),
-                    ],
                   );
                 },
               ),
