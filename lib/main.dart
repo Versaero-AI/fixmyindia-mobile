@@ -6527,6 +6527,111 @@ class _CommentsSheetState extends State<CommentsSheet>
     }
   }
 
+  Future<void> _showCommentActions(Map<String, dynamic> item) async {
+    final id = item['id']?.toString() ?? '';
+    if (id.isEmpty) return;
+    final author = item['user'] is Map
+        ? Map<String, dynamic>.from(item['user'] as Map)
+        : <String, dynamic>{};
+    final mine = author['id']?.toString() == _commentOwnerId;
+    final profile = await api.get('/users/me');
+    final admin =
+        profile is Map && profile['role']?.toString().toLowerCase() == 'admin';
+    if (!mounted) return;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Wrap(
+          children: [
+            if (mine || admin)
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('Edit comment'),
+                onTap: () => Navigator.pop(ctx, 'edit'),
+              ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('Delete comment'),
+              onTap: () => Navigator.pop(ctx, 'delete'),
+            ),
+            if (!mine && !admin)
+              ListTile(
+                leading: const Icon(Icons.flag_outlined),
+                title: const Text('Report comment'),
+                onTap: () => Navigator.pop(ctx, 'report'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    try {
+      if (choice == 'edit') {
+        final controller = TextEditingController(
+          text: item['text']?.toString() ?? '',
+        );
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Edit comment'),
+            content: TextField(
+              controller: controller,
+              minLines: 2,
+              maxLines: 5,
+              maxLength: 2000,
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Save'),
+              ),
+            ],
+          ),
+        );
+        if (ok == true && controller.text.trim().length >= 2)
+          await api.patch('/comments/$id', {'text': controller.text.trim()});
+        controller.dispose();
+      } else if (choice == 'delete') {
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Delete comment?'),
+            content: const Text('This comment will be removed.'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Delete'),
+              ),
+            ],
+          ),
+        );
+        if (ok == true) await api.delete('/comments/$id');
+      } else if (choice == 'report') {
+        await api.post('/moderation/report', {
+          'targetType': 'comment',
+          'targetId': id,
+          'reasonCode': 'inappropriate',
+        });
+        if (mounted)
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('Comment reported.')));
+      }
+      if (mounted) setState(() => comments = _loadComments());
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
   Widget _commentLikeButton(Map<String, dynamic> item, {bool compact = false}) {
     final id = item['id']?.toString() ?? '';
     final state = _likeOverrides[id] ?? item;
@@ -6819,196 +6924,281 @@ class _CommentsSheetState extends State<CommentsSheet>
                             horizontal: 8,
                             vertical: 3,
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(12, 8, 8, 2),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    InkWell(
-                                      onTap: userId == null
-                                          ? null
-                                          : () => Navigator.of(context).push(
-                                              MaterialPageRoute(
-                                                builder: (_) =>
-                                                    PublicProfileScreen(
-                                                      userId: userId,
-                                                    ),
-                                              ),
-                                            ),
-                                      child: CircleAvatar(
-                                        backgroundImage: avatar,
-                                        child: avatar == null
-                                            ? const Icon(Icons.person)
-                                            : null,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            (user is Map
-                                                        ? (user['displayName'] ??
-                                                              user['username'])
-                                                        : null)
-                                                    ?.toString() ??
-                                                'Neighbour',
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                          _mentionText(
-                                            (c['text'] ?? '').toString(),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    _commentLikeButton(c),
-                                  ],
-                                ),
-                              ),
-                              if (c['attachments'] is List &&
-                                  (c['attachments'] as List).isNotEmpty)
+                          child: GestureDetector(
+                            onLongPress: () => _showCommentActions(c),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
                                 Padding(
-                                  padding: const EdgeInsets.only(
-                                    left: 68,
-                                    right: 12,
-                                  ),
-                                  child: PostMediaGallery(
-                                    post: {'attachments': c['attachments']},
-                                  ),
-                                ),
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                  left: 68,
-                                  bottom: 5,
-                                ),
-                                child: Wrap(
-                                  spacing: 14,
-                                  children: [
-                                    InkWell(
-                                      onTap: () {
-                                        setState(() {
-                                          _replyToCommentId = commentId;
-                                          text.text =
-                                              '@${user is Map ? (user['username'] ?? '') : ''} ';
-                                        });
-                                      },
-                                      child: Text(
-                                        'Reply (${c['replyCount'] ?? replyRows.length})',
-                                        style: const TextStyle(
-                                          color: green,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              ...replyRows.map((raw) {
-                                final reply = raw is Map<String, dynamic>
-                                    ? Map<String, dynamic>.from(raw)
-                                    : Map<String, dynamic>.from(raw as Map);
-                                final replyId = reply['id']?.toString() ?? '';
-                                if (_likeOverrides.containsKey(replyId)) {
-                                  reply.addAll(_likeOverrides[replyId]!);
-                                }
-                                final replyUser = reply['user'];
-                                final replyName = replyUser is Map
-                                    ? (replyUser['displayName'] ??
-                                          replyUser['username'])
-                                    : 'Neighbour';
-                                final replyAvatarPath = replyUser is Map
-                                    ? (replyUser['avatarPath'] ?? '').toString()
-                                    : '';
-                                final replyAvatar = _avatarImage(
-                                  replyAvatarPath,
-                                );
-                                return Padding(
-                                  padding: const EdgeInsets.only(
-                                    left: 54,
-                                    right: 8,
-                                    bottom: 5,
+                                  padding: const EdgeInsets.fromLTRB(
+                                    12,
+                                    8,
+                                    8,
+                                    2,
                                   ),
                                   child: Row(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      CircleAvatar(
-                                        radius: 15,
-                                        backgroundColor: const Color(
-                                          0xFFE6F4EC,
+                                      InkWell(
+                                        onTap: userId == null
+                                            ? null
+                                            : () => Navigator.of(context).push(
+                                                MaterialPageRoute(
+                                                  builder: (_) =>
+                                                      PublicProfileScreen(
+                                                        userId: userId,
+                                                      ),
+                                                ),
+                                              ),
+                                        child: CircleAvatar(
+                                          backgroundImage: avatar,
+                                          child: avatar == null
+                                              ? const Icon(Icons.person)
+                                              : null,
                                         ),
-                                        backgroundImage: replyAvatar,
-                                        child: replyAvatar == null
-                                            ? const Icon(
-                                                Icons.person_outline,
-                                                size: 17,
-                                                color: green,
-                                              )
-                                            : null,
                                       ),
-                                      const SizedBox(width: 8),
+                                      const SizedBox(width: 10),
                                       Expanded(
                                         child: Column(
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                            InkWell(
-                                              onTap:
-                                                  replyUser is Map &&
-                                                      replyUser['id'] != null
-                                                  ? () => Navigator.of(context).push(
-                                                      MaterialPageRoute(
-                                                        builder: (_) =>
-                                                            PublicProfileScreen(
-                                                              userId:
-                                                                  replyUser['id']
-                                                                      .toString(),
-                                                            ),
-                                                      ),
-                                                    )
-                                                  : null,
-                                              child: Text(
-                                                replyName.toString(),
-                                                style: const TextStyle(
-                                                  fontWeight: FontWeight.w700,
-                                                ),
+                                            Text(
+                                              (user is Map
+                                                          ? (user['displayName'] ??
+                                                                user['username'])
+                                                          : null)
+                                                      ?.toString() ??
+                                                  'Neighbour',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w700,
                                               ),
                                             ),
                                             _mentionText(
-                                              (reply['text'] ?? '').toString(),
+                                              (c['text'] ?? '').toString(),
                                             ),
-                                            if (reply['attachments'] is List &&
-                                                (reply['attachments'] as List)
-                                                    .isNotEmpty)
-                                              Padding(
-                                                padding: const EdgeInsets.only(
-                                                  top: 6,
-                                                ),
-                                                child: PostMediaGallery(
-                                                  post: {
-                                                    'attachments':
-                                                        reply['attachments'],
-                                                  },
+                                            if (c['updatedAt'] != null &&
+                                                c['createdAt'] != null &&
+                                                DateTime.tryParse(
+                                                      c['updatedAt'].toString(),
+                                                    )?.isAfter(
+                                                      DateTime.tryParse(
+                                                            c['createdAt']
+                                                                .toString(),
+                                                          ) ??
+                                                          DateTime.now(),
+                                                    ) ==
+                                                    true)
+                                              const Text(
+                                                'Edited',
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: Colors.grey,
+                                                  fontStyle: FontStyle.italic,
                                                 ),
                                               ),
                                           ],
                                         ),
                                       ),
-                                      const SizedBox(width: 7),
-                                      _commentLikeButton(reply, compact: true),
+                                      const SizedBox(width: 8),
+                                      _commentLikeButton(c),
                                     ],
                                   ),
-                                );
-                              }),
-                            ],
+                                ),
+                                if (c['attachments'] is List &&
+                                    (c['attachments'] as List).isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      left: 68,
+                                      right: 12,
+                                    ),
+                                    child: PostMediaGallery(
+                                      post: {'attachments': c['attachments']},
+                                    ),
+                                  ),
+                                Padding(
+                                  padding: const EdgeInsets.only(
+                                    left: 68,
+                                    bottom: 5,
+                                  ),
+                                  child: Wrap(
+                                    spacing: 14,
+                                    children: [
+                                      InkWell(
+                                        onTap: () {
+                                          setState(() {
+                                            _replyToCommentId = commentId;
+                                            text.text =
+                                                '@${user is Map ? (user['username'] ?? '') : ''} ';
+                                          });
+                                        },
+                                        child: Text(
+                                          'Reply (${c['replyCount'] ?? replyRows.length})',
+                                          style: const TextStyle(
+                                            color: green,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                ...replyRows.map((raw) {
+                                  final reply = raw is Map<String, dynamic>
+                                      ? Map<String, dynamic>.from(raw)
+                                      : Map<String, dynamic>.from(raw as Map);
+                                  final replyId = reply['id']?.toString() ?? '';
+                                  if (_likeOverrides.containsKey(replyId)) {
+                                    reply.addAll(_likeOverrides[replyId]!);
+                                  }
+                                  final replyUser = reply['user'];
+                                  final replyName = replyUser is Map
+                                      ? (replyUser['displayName'] ??
+                                            replyUser['username'])
+                                      : 'Neighbour';
+                                  final replyAvatarPath = replyUser is Map
+                                      ? (replyUser['avatarPath'] ?? '')
+                                            .toString()
+                                      : '';
+                                  final replyAvatar = _avatarImage(
+                                    replyAvatarPath,
+                                  );
+                                  return Padding(
+                                    padding: const EdgeInsets.only(
+                                      left: 54,
+                                      right: 8,
+                                      bottom: 5,
+                                    ),
+                                    child: GestureDetector(
+                                      onLongPress: () =>
+                                          _showCommentActions(reply),
+                                      child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          CircleAvatar(
+                                            radius: 15,
+                                            backgroundColor: const Color(
+                                              0xFFE6F4EC,
+                                            ),
+                                            backgroundImage: replyAvatar,
+                                            child: replyAvatar == null
+                                                ? const Icon(
+                                                    Icons.person_outline,
+                                                    size: 17,
+                                                    color: green,
+                                                  )
+                                                : null,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                InkWell(
+                                                  onTap:
+                                                      replyUser is Map &&
+                                                          replyUser['id'] !=
+                                                              null
+                                                      ? () => Navigator.of(context).push(
+                                                          MaterialPageRoute(
+                                                            builder: (_) =>
+                                                                PublicProfileScreen(
+                                                                  userId: replyUser['id']
+                                                                      .toString(),
+                                                                ),
+                                                          ),
+                                                        )
+                                                      : null,
+                                                  child: Text(
+                                                    replyName.toString(),
+                                                    style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                    ),
+                                                  ),
+                                                ),
+                                                _mentionText(
+                                                  (reply['text'] ?? '')
+                                                      .toString(),
+                                                ),
+                                                if (reply['updatedAt'] !=
+                                                        null &&
+                                                    reply['createdAt'] !=
+                                                        null &&
+                                                    DateTime.tryParse(
+                                                          reply['updatedAt']
+                                                              .toString(),
+                                                        )?.isAfter(
+                                                          DateTime.tryParse(
+                                                                reply['createdAt']
+                                                                    .toString(),
+                                                              ) ??
+                                                              DateTime.now(),
+                                                        ) ==
+                                                        true)
+                                                  const Text(
+                                                    'Edited',
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      color: Colors.grey,
+                                                      fontStyle:
+                                                          FontStyle.italic,
+                                                    ),
+                                                  ),
+                                                Align(
+                                                  alignment:
+                                                      Alignment.centerLeft,
+                                                  child: TextButton(
+                                                    onPressed: () {
+                                                      setState(() {
+                                                        _replyToCommentId =
+                                                            replyId;
+                                                        text.text =
+                                                            '@${replyUser is Map ? (replyUser['username'] ?? '') : ''} ';
+                                                      });
+                                                    },
+                                                    child: const Text(
+                                                      'Reply',
+                                                      style: TextStyle(
+                                                        color: green,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (reply['attachments']
+                                                        is List &&
+                                                    (reply['attachments']
+                                                            as List)
+                                                        .isNotEmpty)
+                                                  Padding(
+                                                    padding:
+                                                        const EdgeInsets.only(
+                                                          top: 6,
+                                                        ),
+                                                    child: PostMediaGallery(
+                                                      post: {
+                                                        'attachments':
+                                                            reply['attachments'],
+                                                      },
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                          const SizedBox(width: 7),
+                                          _commentLikeButton(reply),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                }),
+                              ],
+                            ),
                           ),
                         );
                       },
