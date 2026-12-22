@@ -51,6 +51,7 @@ class RealtimeService {
   static const int _maxRememberedEventIds = 512;
   final Map<String, bool> _pendingAcknowledgements = {};
   final Map<String, bool> _inFlightAcknowledgements = {};
+  final Set<String> _pendingPresenceSubscriptions = {};
 
   Stream<Map<String, dynamic>> get events => _events.stream;
   Stream<bool> get connectionEvents => _connectionEvents.stream;
@@ -95,6 +96,46 @@ class RealtimeService {
         // Leave unsent receipts queued for the next connection.
         return;
       }
+    }
+  }
+
+  void subscribePresence(String conversationId) {
+    if (conversationId.isEmpty || _disposed) return;
+    final channel = _channel;
+    if (channel == null) {
+      _pendingPresenceSubscriptions.add(conversationId);
+      return;
+    }
+    try {
+      channel.sink.add(
+        jsonEncode({
+          'type': 'presence_subscribe',
+          'conversationId': conversationId,
+        }),
+      );
+    } catch (_) {
+      _pendingPresenceSubscriptions.add(conversationId);
+    }
+  }
+
+  void sendTyping(String conversationId, {required bool typing}) {
+    final channel = _channel;
+    if (channel == null || conversationId.isEmpty || _disposed) return;
+    try {
+      channel.sink.add(
+        jsonEncode({
+          'type': typing ? 'typing_start' : 'typing_stop',
+          'conversationId': conversationId,
+        }),
+      );
+    } catch (_) {}
+  }
+
+  void _flushPresenceSubscriptions() {
+    final pending = _pendingPresenceSubscriptions.toList();
+    _pendingPresenceSubscriptions.clear();
+    for (final conversationId in pending) {
+      subscribePresence(conversationId);
     }
   }
 
@@ -188,6 +229,7 @@ class RealtimeService {
           jsonEncode({'type': 'resume', 'lastEventId': _lastEventId}),
         );
         _flushAcknowledgements();
+        _flushPresenceSubscriptions();
         return;
       }
       if (event['type'] == 'ack:ok') {
@@ -279,6 +321,7 @@ class RealtimeService {
     _seenEventIds.clear();
     _pendingAcknowledgements.clear();
     _inFlightAcknowledgements.clear();
+    _pendingPresenceSubscriptions.clear();
     _retryAttempt = 0;
     await _cursorWriter('');
   }

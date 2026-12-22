@@ -15,8 +15,12 @@ import 'package:fixmyindia_mobile/realtime_service.dart';
 class _TestWebSocketSink implements WebSocketSink {
   _TestWebSocketSink(this._controller);
   final StreamController<dynamic> _controller;
+  final List<dynamic> sent = [];
   @override
-  void add(dynamic data) {}
+  void add(dynamic data) {
+    sent.add(data);
+  }
+
   @override
   void addError(Object error, [StackTrace? stackTrace]) {}
   @override
@@ -398,6 +402,42 @@ void main() {
       expect(service.pendingAcknowledgementCount, 0);
       expect(writtenCursors.last, isEmpty);
 
+      await service.dispose();
+    },
+  );
+
+  test(
+    'queues presence subscriptions and sends typing on the live socket',
+    () async {
+      final channel = _TestWebSocketChannel();
+      final service = RealtimeService(
+        ApiService(baseUrl: 'https://api.example.com'),
+        cursorReader: () async => null,
+        cursorWriter: (_) async {},
+        ticketProvider: () async => 'ticket',
+        channelConnector: (_) => channel,
+      );
+      service.subscribePresence('conversation-1');
+      service.connect();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      channel.controller.add(jsonEncode({'type': 'connected'}));
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      service.sendTyping('conversation-1', typing: true);
+      service.sendTyping('conversation-1', typing: false);
+      final sent = channel.sink as _TestWebSocketSink;
+      final frames = sent.sent
+          .map((v) => jsonDecode(v as String) as Map)
+          .toList();
+      expect(
+        frames.any(
+          (v) =>
+              v['type'] == 'presence_subscribe' &&
+              v['conversationId'] == 'conversation-1',
+        ),
+        isTrue,
+      );
+      expect(frames.any((v) => v['type'] == 'typing_start'), isTrue);
+      expect(frames.any((v) => v['type'] == 'typing_stop'), isTrue);
       await service.dispose();
     },
   );

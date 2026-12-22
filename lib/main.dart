@@ -2396,6 +2396,7 @@ class _MapExplorerScreenState extends State<MapExplorerScreen>
       event['type'] == 'domain_invalidation' &&
       event['domain'] == 'post' &&
       (event['action'] == 'report_created' ||
+          event['action'] == 'post_created' ||
           event['action'] == 'govt_status_changed' ||
           event['action'] == 'govt_case_event_created');
 
@@ -2785,12 +2786,13 @@ class _ReportDetailScreenState extends State<ReportDetailScreen>
   @override
   bool shouldRefreshForRealtimeEvent(Map<String, dynamic> event) =>
       event['type'] == 'domain_invalidation' &&
-      event['domain'] == 'post' &&
-      (event['postId'] == _post['id'] ||
-          event['action'] == 'report_created' ||
-          event['action'] == 'govt_status_changed' ||
-          event['action'] == 'govt_case_event_created' ||
-          event['action'] == 'vote_changed');
+      ((event['domain'] == 'comment' && event['postId'] == _post['id']) ||
+          (event['domain'] == 'post' &&
+              (event['postId'] == _post['id'] ||
+                  event['action'] == 'report_created' ||
+                  event['action'] == 'govt_status_changed' ||
+                  event['action'] == 'govt_case_event_created' ||
+                  event['action'] == 'vote_changed')));
 
   @override
   void onRealtimeRefresh() {
@@ -3766,6 +3768,10 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
   final DurableActionQueue _actionQueue = DurableActionQueue();
   bool muted = false;
   bool changingMute = false;
+  bool peerOnline = false;
+  bool peerTyping = false;
+  bool _typingSent = false;
+  Timer? _typingStopTimer;
   bool loadingOlder = false;
   String? olderCursor;
   bool hasOlderMessages = true;
@@ -3780,13 +3786,32 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
     _messageScroll.addListener(_onMessageScroll);
     _realtimeSub = realtime.events.listen((event) {
       final conversationId = event['conversationId']?.toString();
+      final type = event['type']?.toString();
       final messageId = event['messageId']?.toString();
-      if (conversationId == widget.conversationId && mounted) {
-        if (messageId != null &&
-            messageId.isNotEmpty &&
-            event['type'] != 'message_read') {
-          realtime.acknowledge(messageId, read: true);
+      if (conversationId != widget.conversationId || !mounted) return;
+      if (type == 'presence_snapshot') {
+        final presence = event['presence'];
+        if (presence is Map) {
+          setState(() => peerOnline = presence[widget.peerId] == true);
         }
+        return;
+      }
+      if (type == 'presence' && event['userId']?.toString() == widget.peerId) {
+        setState(() => peerOnline = event['online'] == true);
+        return;
+      }
+      if ((type == 'typing_start' || type == 'typing_stop') &&
+          event['userId']?.toString() == widget.peerId) {
+        setState(() => peerTyping = type == 'typing_start');
+        return;
+      }
+      if (messageId != null && messageId.isNotEmpty && type != 'message_read') {
+        realtime.acknowledge(messageId, read: true);
+      }
+      if (type == 'message' ||
+          type == 'message_created' ||
+          type == 'message_delivered' ||
+          type == 'message_read') {
         unawaited(_refreshLatestMessages());
       }
     });
@@ -3819,6 +3844,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
           'This person has not registered an encryption key yet. Ask them to update and open FixMyIndia.',
         );
       await _load();
+      realtime.subscribePresence(widget.conversationId);
     } catch (e) {
       error = e.toString();
     }
@@ -3968,6 +3994,26 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
     }
   }
 
+  void _handleTyping(String value) {
+    final typing = value.trim().isNotEmpty;
+    if (typing && !_typingSent) {
+      _typingSent = true;
+      realtime.sendTyping(widget.conversationId, typing: true);
+    }
+    _typingStopTimer?.cancel();
+    if (typing) {
+      _typingStopTimer = Timer(const Duration(seconds: 3), () {
+        if (_typingSent) {
+          _typingSent = false;
+          realtime.sendTyping(widget.conversationId, typing: false);
+        }
+      });
+    } else if (_typingSent) {
+      _typingSent = false;
+      realtime.sendTyping(widget.conversationId, typing: false);
+    }
+  }
+
   Future<void> _toggleMute() async {
     if (changingMute) return;
     setState(() => changingMute = true);
@@ -4067,6 +4113,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
       _pendingMessageRequestId = null;
       _pendingMessageText = null;
       _pendingEncryptedMessage = null;
+      _handleTyping('');
       controller.clear();
       await _refreshLatestMessages();
     } catch (e) {
@@ -4095,6 +4142,8 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
 
   @override
   void dispose() {
+    _typingStopTimer?.cancel();
+    if (_typingSent) realtime.sendTyping(widget.conversationId, typing: false);
     _realtimeSub?.cancel();
     _messageScroll.removeListener(_onMessageScroll);
     _messageScroll.dispose();
@@ -4106,9 +4155,23 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: const Color(0xFFF1F7F3),
     appBar: AppBar(
-      title: Text(
-        widget.peerName,
-        style: const TextStyle(color: ink, fontWeight: FontWeight.w800),
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            widget.peerName,
+            style: const TextStyle(color: ink, fontWeight: FontWeight.w800),
+          ),
+          Text(
+            peerTyping ? 'typing…' : (peerOnline ? 'online' : 'offline'),
+            style: TextStyle(
+              color: peerTyping ? green : const Color(0xFF667085),
+              fontSize: 11,
+              fontWeight: peerTyping ? FontWeight.w700 : FontWeight.w400,
+            ),
+          ),
+        ],
       ),
       backgroundColor: const Color(0xFFF1F7F3),
       iconTheme: const IconThemeData(color: ink),
@@ -4204,6 +4267,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
                     Expanded(
                       child: TextField(
                         controller: controller,
+                        onChanged: _handleTyping,
                         minLines: 1,
                         maxLines: 4,
                         decoration: InputDecoration(
