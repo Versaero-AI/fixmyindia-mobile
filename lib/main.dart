@@ -9056,6 +9056,186 @@ class _ReportScreenState extends State<ReportScreen> {
   );
 }
 
+class ReportHistoryScreen extends StatefulWidget {
+  const ReportHistoryScreen({super.key});
+  @override
+  State<ReportHistoryScreen> createState() => _ReportHistoryScreenState();
+}
+
+class _ReportHistoryScreenState extends State<ReportHistoryScreen> {
+  late Future<List<dynamic>> reports;
+  @override
+  void initState() {
+    super.initState();
+    reports = _loadReports();
+  }
+
+  Future<List<dynamic>> _loadReports() async {
+    final value = await api.get('/moderation/my-reports');
+    if (value is! List)
+      throw const FormatException('Unexpected report history response');
+    return value;
+  }
+
+  Future<void> _refresh() async {
+    final next = _loadReports();
+    setState(() => reports = next);
+    try {
+      await next;
+    } catch (_) {}
+  }
+
+  String _status(String value) {
+    switch (value.toLowerCase()) {
+      case 'pending':
+        return 'Pending';
+      case 'under_review':
+      case 'in_review':
+        return 'Under review';
+      case 'action_taken':
+      case 'resolved':
+        return 'Resolved';
+      default:
+        return value.replaceAll('_', ' ');
+    }
+  }
+
+  Color _statusColor(String value) {
+    switch (value.toLowerCase()) {
+      case 'pending':
+        return const Color(0xFFB7791F);
+      case 'under_review':
+      case 'in_review':
+        return const Color(0xFF2563EB);
+      case 'action_taken':
+      case 'resolved':
+        return const Color(0xFF16834A);
+      default:
+        return ink;
+    }
+  }
+
+  String _date(dynamic raw) {
+    final d = DateTime.tryParse(raw?.toString() ?? '');
+    if (d == null) return 'Date unavailable';
+    final v = d.toLocal();
+    return '${v.day.toString().padLeft(2, '0')}/${v.month.toString().padLeft(2, '0')}/${v.year}';
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('My reports')),
+    body: FutureBuilder<List<dynamic>>(
+      future: reports,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done)
+          return const Center(child: CircularProgressIndicator());
+        if (snapshot.hasError)
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Could not load your reports.'),
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  onPressed: _refresh,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Try again'),
+                ),
+              ],
+            ),
+          );
+        final items = snapshot.data ?? const <dynamic>[];
+        if (items.isEmpty)
+          return RefreshIndicator(
+            onRefresh: _refresh,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: const [
+                SizedBox(height: 110),
+                Icon(Icons.outlined_flag, size: 52, color: green),
+                SizedBox(height: 16),
+                Center(
+                  child: Text(
+                    'No reports yet',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                SizedBox(height: 8),
+                Center(child: Text('Reports you submit will appear here.')),
+              ],
+            ),
+          );
+        return RefreshIndicator(
+          onRefresh: _refresh,
+          child: ListView.separated(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+            itemCount: items.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (context, index) {
+              final raw = items[index];
+              if (raw is! Map) return const SizedBox.shrink();
+              final item = Map<String, dynamic>.from(raw);
+              final id = item['id']?.toString() ?? '';
+              final status = item['status']?.toString() ?? 'pending';
+              final target = item['targetType']?.toString() ?? 'content';
+              return Card(
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  leading: CircleAvatar(
+                    backgroundColor: _statusColor(status)
+                        .withValues(alpha: .12),
+                    child: Icon(
+                      Icons.flag_outlined,
+                      color: _statusColor(status),
+                    ),
+                  ),
+                  title: Text(
+                    '${target[0].toUpperCase()}${target.substring(1)} report',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  subtitle: Padding(
+                    padding: const EdgeInsets.only(top: 5),
+                    child: Text(
+                      '${item['reasonCode'] ?? 'Report'} · Submitted ${_date(item['createdAt'])}',
+                    ),
+                  ),
+                  trailing: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        _status(status),
+                        style: TextStyle(
+                          color: _statusColor(status),
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12,
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right),
+                    ],
+                  ),
+                  onTap: id.isEmpty
+                      ? null
+                      : () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => ReportOutcomeScreen(reportId: id),
+                          ),
+                        ),
+                ),
+              );
+            },
+          ),
+        );
+      },
+    ),
+  );
+}
+
 class ReportOutcomeScreen extends StatefulWidget {
   const ReportOutcomeScreen({super.key, required this.reportId});
   final String reportId;
@@ -9068,9 +9248,27 @@ class _ReportOutcomeScreenState extends State<ReportOutcomeScreen> {
   @override
   void initState() {
     super.initState();
-    report = api.get(
-      '/moderation/my-reports/' + Uri.encodeComponent(widget.reportId),
-    );
+    report = _loadReport();
+  }
+
+  Future<dynamic> _loadReport() =>
+      api.get('/moderation/my-reports/' + Uri.encodeComponent(widget.reportId));
+  String _humanize(dynamic value, {String fallback = 'Not available'}) {
+    final raw = value?.toString().trim() ?? '';
+    if (raw.isEmpty) return fallback;
+    return raw
+        .replaceAll('_', ' ')
+        .split(' ')
+        .where((v) => v.isNotEmpty)
+        .map((v) => '${v[0].toUpperCase()}${v.substring(1)}')
+        .join(' ');
+  }
+
+  String _date(dynamic raw) {
+    final d = DateTime.tryParse(raw?.toString() ?? '');
+    if (d == null) return 'Not available';
+    final v = d.toLocal();
+    return '${v.day.toString().padLeft(2, '0')}/${v.month.toString().padLeft(2, '0')}/${v.year} ${v.hour.toString().padLeft(2, '0')}:${v.minute.toString().padLeft(2, '0')}';
   }
 
   @override
@@ -9082,32 +9280,196 @@ class _ReportOutcomeScreenState extends State<ReportOutcomeScreen> {
         if (snapshot.connectionState != ConnectionState.done)
           return const Center(child: CircularProgressIndicator());
         if (snapshot.hasError || snapshot.data is! Map)
-          return const Center(child: Text('Report details are unavailable.'));
-        final value = Map<String, dynamic>.from(snapshot.data as Map);
-        final status = value['status']?.toString() ?? 'pending';
-        final action = value['actionTaken']?.toString();
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Report details are unavailable.'),
+                OutlinedButton(
+                  onPressed: () => setState(() => report = _loadReport()),
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          );
+        final v = Map<String, dynamic>.from(snapshot.data as Map);
+        final status = v['status']?.toString() ?? 'pending';
+        final resolved = status == 'action_taken' || status == 'resolved';
+        final action = v['actionTaken'];
+        final color = resolved
+            ? const Color(0xFF16834A)
+            : status == 'pending'
+            ? const Color(0xFFB7791F)
+            : const Color(0xFF2563EB);
         return ListView(
           padding: const EdgeInsets.all(20),
           children: [
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          resolved ? Icons.task_alt : Icons.hourglass_top,
+                          color: color,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            _humanize(status),
+                            style: Theme.of(context).textTheme.titleLarge
+                                ?.copyWith(
+                                  color: color,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      resolved
+                          ? 'The moderation team has completed its review.'
+                          : 'Your report is in the moderation process. Check here for updates.',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
             Text(
-              'Status: ' + status.replaceAll('_', ' '),
-              style: Theme.of(context).textTheme.titleLarge,
+              'Report progress',
+              style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 12),
-            Text(
-              'Reason: ' + (value['reasonCode']?.toString() ?? 'Not specified'),
+            _ReportProgressStep(
+              title: 'Submitted',
+              subtitle: _date(v['createdAt']),
+              complete: true,
             ),
-            if (action != null) ...[
-              const SizedBox(height: 12),
-              Text('Outcome: ' + action.replaceAll('_', ' ')),
-            ],
+            _ReportProgressStep(
+              title: 'Under review',
+              subtitle: resolved
+                  ? 'Review completed'
+                  : 'Waiting for moderation review',
+              complete:
+                  resolved || status == 'under_review' || status == 'in_review',
+            ),
+            _ReportProgressStep(
+              title: 'Resolved',
+              subtitle: v['handledAt'] == null
+                  ? 'No final decision yet'
+                  : _date(v['handledAt']),
+              complete: resolved,
+              isLast: true,
+            ),
+            const Divider(height: 32),
+            Text(
+              'Report details',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
             const SizedBox(height: 12),
-            Text('Submitted: ' + (value['createdAt']?.toString() ?? 'Unknown')),
-            if (value['handledAt'] != null)
-              Text('Reviewed: ' + value['handledAt'].toString()),
+            _ReportDetailRow(
+              label: 'Reported content',
+              value: _humanize(v['targetType']),
+            ),
+            _ReportDetailRow(
+              label: 'Reason',
+              value: _humanize(v['reasonCode']),
+            ),
+            _ReportDetailRow(
+              label: 'Outcome',
+              value: action == null
+                  ? (resolved
+                        ? 'Reviewed, no action details supplied'
+                        : 'Pending')
+                  : _humanize(action),
+            ),
+            _ReportDetailRow(label: 'Submitted', value: _date(v['createdAt'])),
+            if (v['handledAt'] != null)
+              _ReportDetailRow(label: 'Reviewed', value: _date(v['handledAt'])),
           ],
         );
       },
+    ),
+  );
+}
+
+class _ReportProgressStep extends StatelessWidget {
+  const _ReportProgressStep({
+    required this.title,
+    required this.subtitle,
+    required this.complete,
+    this.isLast = false,
+  });
+  final String title;
+  final String subtitle;
+  final bool complete;
+  final bool isLast;
+  @override
+  Widget build(BuildContext context) => IntrinsicHeight(
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          width: 28,
+          child: Column(
+            children: [
+              Icon(
+                complete ? Icons.check_circle : Icons.radio_button_unchecked,
+                color: complete ? green : Colors.grey,
+                size: 20,
+              ),
+              if (!isLast)
+                Expanded(child: Container(width: 2, color: Colors.black12)),
+            ],
+          ),
+        ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(left: 8, bottom: 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 3),
+                Text(subtitle, style: const TextStyle(color: Colors.black54)),
+              ],
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _ReportDetailRow extends StatelessWidget {
+  const _ReportDetailRow({required this.label, required this.value});
+  final String label;
+  final String value;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 7),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 116,
+          child: Text(label, style: const TextStyle(color: Colors.black54)),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
     ),
   );
 }
@@ -10501,6 +10863,16 @@ class ProfileSettingsScreen extends StatelessWidget {
             () {
               Navigator.of(context)
                   .push(MaterialPageRoute(builder: (_) => const KycScreen()));
+            },
+          ),
+          item(
+            Icons.flag_outlined,
+            'My reports',
+            'Track reports you submitted and their outcomes',
+            () {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const ReportHistoryScreen()),
+              );
             },
           ),
           item(
