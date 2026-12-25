@@ -6949,8 +6949,10 @@ class _CommentsSheetState extends State<CommentsSheet>
   @override
   bool shouldRefreshForRealtimeEvent(Map<String, dynamic> event) =>
       event['type'] == 'domain_invalidation' &&
-      event['domain'] == 'post' &&
-      event['action'] == 'vote_changed';
+      ((event['domain'] == 'comment' && event['postId'] == widget.postId) ||
+          (event['domain'] == 'post' &&
+              event['action'] == 'vote_changed' &&
+              event['postId'] == widget.postId));
 
   @override
   void onRealtimeRefresh() {
