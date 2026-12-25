@@ -6619,23 +6619,49 @@ class _IssueCameraScreenState extends State<IssueCameraScreen>
   Future<void> _toggleVideoRecording() async {
     final current = controller;
     if (current == null || !current.value.isInitialized || loading) return;
+    final generation = _cameraGeneration;
+    bool isCurrent() =>
+        mounted &&
+        generation == _cameraGeneration &&
+        identical(controller, current);
+
     try {
       if (!_recording) {
         await current.prepareForVideoRecording();
+        // Camera lifecycle can change while the platform prepares the
+        // recorder. Never start a recording on a controller being replaced.
+        if (!isCurrent() || !current.value.isInitialized) return;
         await current.startVideoRecording();
-        if (!mounted) return;
+        if (!isCurrent()) {
+          if (current.value.isRecordingVideo) {
+            try {
+              await current.stopVideoRecording();
+            } catch (_) {}
+          }
+          return;
+        }
         setState(() => _recording = true);
         _recordingLimit?.cancel();
         _recordingLimit = Timer(const Duration(seconds: 60), () {
           if (mounted && _recording) unawaited(_toggleVideoRecording());
         });
       } else {
+        if (!isCurrent() || !current.value.isRecordingVideo) return;
         _recordingLimit?.cancel();
         final recorded = await current.stopVideoRecording();
-        if (!mounted) return;
+        if (!isCurrent()) {
+          await File(recorded.path)
+              .delete()
+              .catchError((_) => File(recorded.path));
+          return;
+        }
         setState(() => _recording = false);
         final file = File(recorded.path);
         final bytes = await file.length();
+        if (!isCurrent()) {
+          await file.delete().catchError((_) => file);
+          return;
+        }
         if (bytes <= 0 || bytes > 50 * 1024 * 1024) {
           await file.delete().catchError((_) => file);
           ScaffoldMessenger.of(context).showSnackBar(
@@ -6651,14 +6677,16 @@ class _IssueCameraScreenState extends State<IssueCameraScreen>
       }
     } catch (_) {
       _recordingLimit?.cancel();
-      if (mounted) setState(() => _recording = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Could not record video. Check camera and microphone permissions.',
+      if (isCurrent()) {
+        setState(() => _recording = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not record video. Check camera and microphone permissions.',
+            ),
           ),
-        ),
-      );
+        );
+      }
     }
   }
 

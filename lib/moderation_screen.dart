@@ -55,6 +55,13 @@ class _ModerationScreenState extends State<ModerationScreen>
 
   String _label(dynamic value) => (value ?? 'Not provided').toString();
 
+  String _statusLabel(dynamic value) => switch (value?.toString()) {
+    'pending' => 'Pending',
+    'under_review' => 'Under review',
+    'action_taken' => 'Resolved',
+    _ => _label(value).replaceAll('_', ' '),
+  };
+
   Future<void> _resolve(Map<String, dynamic> report, String action) async {
     final note = TextEditingController();
     final confirmed = await showDialog<bool>(
@@ -107,6 +114,29 @@ class _ModerationScreenState extends State<ModerationScreen>
           .showSnackBar(SnackBar(content: Text(error.toString())));
     } finally {
       note.dispose();
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _startReview(Map<String, dynamic> report) async {
+    if (_busy || report['status'] != 'pending') return;
+    setState(() => _busy = true);
+    try {
+      await api.post('/moderation/reports/${report['id']}/review', const {});
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Report moved to Under review. The reporter was notified.',
+          ),
+        ),
+      );
+      setState(_load);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -213,7 +243,11 @@ class _ModerationScreenState extends State<ModerationScreen>
                   ),
                 ),
                 SizedBox(height: 5),
-                Center(child: Text('There are no pending reports right now.')),
+                Center(
+                  child: Text(
+                    'There are no reports waiting for moderation right now.',
+                  ),
+                ),
               ],
             ),
           );
@@ -256,7 +290,7 @@ class _ModerationScreenState extends State<ModerationScreen>
                               ),
                             ),
                           ),
-                          Chip(label: Text(_label(report['status']))),
+                          Chip(label: Text(_statusLabel(report['status']))),
                         ],
                       ),
                       const SizedBox(height: 8),
@@ -336,7 +370,20 @@ class _ModerationScreenState extends State<ModerationScreen>
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
-                        children: _actions(report),
+                        children: [
+                          if (report['status'] == 'pending')
+                            OutlinedButton.icon(
+                              onPressed: _busy
+                                  ? null
+                                  : () => _startReview(report),
+                              icon: const Icon(
+                                Icons.visibility_outlined,
+                                size: 17,
+                              ),
+                              label: const Text('Start review'),
+                            ),
+                          ..._actions(report),
+                        ],
                       ),
                     ],
                   ),
